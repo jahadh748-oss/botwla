@@ -1,0 +1,1603 @@
+import React, { useState } from 'react';
+import {
+  Play,
+  Users,
+  GraduationCap,
+  Inbox,
+  Database,
+  Settings,
+  Plus,
+  Trash2,
+  Edit3,
+  Check,
+  X,
+  RotateCcw,
+  Sparkles,
+  Award,
+} from 'lucide-react';
+import {
+  AppDatabaseState,
+  GRADE_LEVELS,
+  GradeLevel,
+  QuestionItem,
+  SubmissionBatch,
+  Teacher,
+  Team,
+} from '../types/competition';
+import {
+  approveAllSubmittedQuestions,
+  approveBatchQuestions,
+  deleteQuestion,
+  deleteTeacher,
+  deleteTeam,
+  generateId,
+  resetMatchToIdle,
+  returnBatchToTeacher,
+  saveQuestion,
+  saveSubjects,
+  saveTeacher,
+  saveTeam,
+  seedSchoolStarterData,
+  startNewMatch,
+  updateLiveGameConfig,
+} from '../services/firebaseDb';
+import { getApprovedQuestionsForCell } from '../utils/gameLogic';
+import { soundEngine } from '../services/soundEngine';
+
+interface AdminPortalProps {
+  dbState: AppDatabaseState;
+  onGoToLiveArena: () => void;
+}
+
+type AdminTab = 'match' | 'inbox' | 'bank' | 'teachers' | 'teams';
+
+const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
+
+export const AdminPortal: React.FC<AdminPortalProps> = ({
+  dbState,
+  onGoToLiveArena,
+}) => {
+  const [activeTab, setActiveTab] = useState<AdminTab>('match');
+  const [statusNotice, setStatusNotice] = useState('');
+  const [errorNotice, setErrorNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Teacher Form
+  const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
+  const [teacherName, setTeacherName] = useState('');
+  const [teacherSubject, setTeacherSubject] = useState(
+    dbState.subjects[0] || 'الفيزياء'
+  );
+  const [teacherGrade, setTeacherGrade] = useState<GradeLevel | 'جميع المراحل'>(
+    'الأول متوسط'
+  );
+  const [teacherPasscode, setTeacherPasscode] = useState('');
+
+  // Team Form
+  const [editingTeamId, setEditingTeamId] = useState<string | null>(null);
+  const [teamName, setTeamName] = useState('');
+  const [teamPasscode, setTeamPasscode] = useState('');
+  const [teamGrade, setTeamGrade] = useState<GradeLevel>('الأول متوسط');
+  const [teamPoints, setTeamPoints] = useState<number>(0);
+
+  // Question Bank Filter & Modal Edit
+  const [bankGrade, setBankGrade] = useState<GradeLevel>('الأول متوسط');
+  const [bankSubject, setBankSubject] = useState<string>('ALL');
+  const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(
+    null
+  );
+  const [newSubjectInput, setNewSubjectInput] = useState('');
+
+  // Direct Admin Question Add
+  const [showAddQuestion, setShowAddQuestion] = useState(false);
+  const [newQText, setNewQText] = useState('');
+  const [newQSubject, setNewQSubject] = useState(
+    dbState.subjects[0] || 'الفيزياء'
+  );
+  const [newQGrade, setNewQGrade] = useState<GradeLevel>('الأول متوسط');
+  const [newQOptions, setNewQOptions] = useState<[string, string, string, string]>(
+    ['', '', '', '']
+  );
+  const [newQCorrect, setNewQCorrect] = useState(0);
+
+  const teachersList = Object.values(dbState.teachers).sort(
+    (a, b) => b.createdAt - a.createdAt
+  );
+  const teamsList = Object.values(dbState.teams).sort(
+    (a, b) => b.points - a.points
+  );
+  const batchesList = Object.values(dbState.batches).sort(
+    (a, b) => b.submittedAt - a.submittedAt
+  );
+  const allQuestions = Object.values(dbState.questions);
+  const submittedCount = allQuestions.filter(
+    (q) => q.status === 'submitted'
+  ).length;
+
+  const notify = (msg: string) => {
+    setErrorNotice('');
+    setStatusNotice(msg);
+    window.setTimeout(() => setStatusNotice(''), 4000);
+  };
+
+  const fail = (msg: string) => {
+    setStatusNotice('');
+    setErrorNotice(msg);
+  };
+
+  // ---------- Handlers: Match Setup ----------
+  const handleCellSubjectChange = async (idx: number, subject: string) => {
+    const nextBoard = dbState.liveGame.board.map((cell, i) =>
+      i === idx ? { ...cell, subject } : cell
+    );
+    try {
+      await updateLiveGameConfig({ board: nextBoard });
+    } catch {
+      fail('تعذر تحديث خانة المادة.');
+    }
+  };
+
+  const handleStartCompetition = async () => {
+    const { teamXId, teamOId, grade, board, level } = dbState.liveGame;
+    if (!teamXId || !teamOId) {
+      fail('يرجى اختيار المتنافس الأول (X) والمتنافس الثاني (O) قبل بدء اللعبة.');
+      return;
+    }
+    if (teamXId === teamOId) {
+      fail('يجب اختيار فريقين مختلفين للتنافس.');
+      return;
+    }
+
+    const emptySubjects = board.filter(
+      (c) =>
+        getApprovedQuestionsForCell(dbState.questions, grade, c.subject, level)
+          .length === 0
+    );
+    if (emptySubjects.length > 0) {
+      fail(
+        `تنبيه: الخانات التالية لا تحتوي على أسئلة معتمدة لمرحلة (${grade}): ${emptySubjects
+          .map((e) => e.subject)
+          .join('، ')}. يرجى اعتماد أسئلة لها أولاً أو تعبئة البيانات التأسيسية.`
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await startNewMatch(dbState.liveGame);
+      soundEngine.playStartMatch();
+      onGoToLiveArena();
+    } catch {
+      fail('حدث خطأ أثناء تشغيل المسابقة.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSeedDemo = async () => {
+    setBusy(true);
+    try {
+      await seedSchoolStarterData(dbState);
+      notify(
+        'تمت إضافة بيانات تأسيسية للمدرسة (فريقين، مدرسين، وأسئلة معتمدة لمرحلة الأول متوسط).'
+      );
+    } catch {
+      fail('تعذر إضافة البيانات التجريبية. تحقق من اتصال Firebase.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // ---------- Handlers: Teachers ----------
+  const handleSaveTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teacherName.trim() || !teacherPasscode.trim()) {
+      fail('يرجى إدخال اسم المدرس ورمز المرور.');
+      return;
+    }
+    const duplicate = teachersList.find(
+      (t) =>
+        t.passcode.trim() === teacherPasscode.trim() &&
+        t.id !== editingTeacherId
+    );
+    if (duplicate) {
+      fail(`رمز المرور (${teacherPasscode}) مستخدم مسبقاً للمدرس ${duplicate.name}.`);
+      return;
+    }
+
+    const teacher: Teacher = {
+      id: editingTeacherId || generateId('teacher'),
+      name: teacherName.trim(),
+      subject: teacherSubject.trim(),
+      grade: teacherGrade,
+      passcode: teacherPasscode.trim(),
+      createdAt:
+        (editingTeacherId && dbState.teachers[editingTeacherId]?.createdAt) ||
+        Date.now(),
+    };
+
+    try {
+      await saveTeacher(teacher);
+      setEditingTeacherId(null);
+      setTeacherName('');
+      setTeacherPasscode('');
+      notify('تم حفظ بيانات المدرس بنجاح.');
+    } catch {
+      fail('تعذر حفظ بيانات المدرس.');
+    }
+  };
+
+  // ---------- Handlers: Teams ----------
+  const handleSaveTeam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teamName.trim() || !teamPasscode.trim()) {
+      fail('يرجى إدخال اسم المجموعة ورمز المرور الخاص بها.');
+      return;
+    }
+    const duplicate = teamsList.find(
+      (t) =>
+        t.passcode.trim() === teamPasscode.trim() && t.id !== editingTeamId
+    );
+    if (duplicate) {
+      fail(`رمز المرور (${teamPasscode}) مستخدم لمجموعة أخرى (${duplicate.name}).`);
+      return;
+    }
+
+    const existing = editingTeamId ? dbState.teams[editingTeamId] : null;
+    const team: Team = {
+      id: editingTeamId || generateId('team'),
+      name: teamName.trim(),
+      passcode: teamPasscode.trim(),
+      grade: teamGrade,
+      points: Number(teamPoints) || 0,
+      wins: existing?.wins || 0,
+      draws: existing?.draws || 0,
+      matchesPlayed: existing?.matchesPlayed || 0,
+      createdAt: existing?.createdAt || Date.now(),
+    };
+
+    try {
+      await saveTeam(team);
+      setEditingTeamId(null);
+      setTeamName('');
+      setTeamPasscode('');
+      setTeamPoints(0);
+      notify('تم حفظ بيانات المجموعة المتنافسة بنجاح.');
+    } catch {
+      fail('تعذر حفظ بيانات المجموعة.');
+    }
+  };
+
+  // ---------- Handlers: Questions & Batches ----------
+  const handleAddSubject = async () => {
+    const clean = newSubjectInput.trim();
+    if (!clean) return;
+    if (dbState.subjects.includes(clean)) {
+      fail('هذه المادة موجودة بالفعل.');
+      return;
+    }
+    try {
+      await saveSubjects([...dbState.subjects, clean]);
+      setNewSubjectInput('');
+      notify(`تمت إضافة مادة (${clean}) إلى قائمة المواد.`);
+    } catch {
+      fail('تعذر إضافة المادة.');
+    }
+  };
+
+  const handleSaveEditedQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingQuestion) return;
+    if (
+      !editingQuestion.text.trim() ||
+      editingQuestion.options.some((o) => !o.trim())
+    ) {
+      fail('يرجى تعبئة نص السؤال وجميع الاختيارات الأربعة.');
+      return;
+    }
+    try {
+      await saveQuestion(editingQuestion);
+      setEditingQuestion(null);
+      notify('تم تحديث السؤال بنجاح.');
+    } catch {
+      fail('تعذر تحديث السؤال.');
+    }
+  };
+
+  const handleCreateAdminQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newQText.trim() || newQOptions.some((o) => !o.trim())) {
+      fail('يرجى إدخال نص السؤال والاختيارات الأربعة.');
+      return;
+    }
+    const q: QuestionItem = {
+      id: generateId('q'),
+      text: newQText.trim(),
+      options: [
+        newQOptions[0].trim(),
+        newQOptions[1].trim(),
+        newQOptions[2].trim(),
+        newQOptions[3].trim(),
+      ],
+      correctIndex: newQCorrect,
+      subject: newQSubject,
+      grade: newQGrade,
+      level: 1,
+      teacherId: 'admin',
+      teacherName: 'إدارة البطولة',
+      status: 'approved',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    try {
+      await saveQuestion(q);
+      setNewQText('');
+      setNewQOptions(['', '', '', '']);
+      setNewQCorrect(0);
+      setShowAddQuestion(false);
+      notify('تمت إضافة السؤال واعتماده في بنك المرحلة.');
+    } catch {
+      fail('تعذر إضافة السؤال.');
+    }
+  };
+
+  const filteredBankQuestions = allQuestions.filter((q) => {
+    if (q.grade !== bankGrade) return false;
+    if (bankSubject !== 'ALL' && q.subject !== bankSubject) return false;
+    return true;
+  });
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+      {/* Admin Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold text-slate-900">
+            بوابة مدير البطولة والتحكم المركزي
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
+            إدارة المدرسين، الفرق المتنافسة، مراجعة واعتماد الأسئلة المعزولة حسب المرحلة، وتشغيل المسابقة المباشرة.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleSeedDemo}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+          >
+            <Sparkles className="h-4 w-4 text-amber-600" />
+            <span>تعبئة بيانات تأسيسية جاهزة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onGoToLiveArena}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+          >
+            <span>عرض شاشة اللعب المباشر</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Notices */}
+      {statusNotice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+          {statusNotice}
+        </div>
+      )}
+      {errorNotice && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+        >
+          {errorNotice}
+        </div>
+      )}
+
+      {/* Segmented Navigation Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-200/70 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('match')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            activeTab === 'match'
+              ? 'bg-white text-emerald-800 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          <Settings className="h-4 w-4" />
+          <span>إعداد وتشغيل المسابقة</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('inbox')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            activeTab === 'inbox'
+              ? 'bg-white text-emerald-800 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          <Inbox className="h-4 w-4" />
+          <span>أسئلة المدرسين المستلمة ({submittedCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('bank')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            activeTab === 'bank'
+              ? 'bg-white text-emerald-800 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          <Database className="h-4 w-4" />
+          <span>بنك الأسئلة المعزول</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('teachers')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            activeTab === 'teachers'
+              ? 'bg-white text-emerald-800 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4" />
+          <span>المدرسون ({teachersList.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('teams')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            activeTab === 'teams'
+              ? 'bg-white text-emerald-800 shadow-xs'
+              : 'text-slate-700 hover:text-slate-900'
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          <span>المجموعات والنقاط ({teamsList.length})</span>
+        </button>
+      </div>
+
+      {/* TAB 1: MATCH SETUP & LAUNCH */}
+      {activeTab === 'match' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              إعدادات الجولة الأولى (تقاطع المعلومات X . O)
+            </h2>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                المرحلة الدراسية (تُعزل الأسئلة حسب المرحلة المختارة)
+              </label>
+              <select
+                value={dbState.liveGame.grade}
+                onChange={(e) =>
+                  updateLiveGameConfig({
+                    grade: e.target.value as GradeLevel,
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-emerald-700 focus:outline-none"
+              >
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-semibold text-blue-800 mb-1.5">
+                  المتنافس الأول (علامة X)
+                </label>
+                <select
+                  value={dbState.liveGame.teamXId || ''}
+                  onChange={(e) =>
+                    updateLiveGameConfig({
+                      teamXId: e.target.value || null,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  <option value="">-- اختر الفريق الأول --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.grade})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-rose-800 mb-1.5">
+                  المتنافس الثاني (علامة O)
+                </label>
+                <select
+                  value={dbState.liveGame.teamOId || ''}
+                  onChange={(e) =>
+                    updateLiveGameConfig({
+                      teamOId: e.target.value || null,
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-rose-600 focus:outline-none"
+                >
+                  <option value="">-- اختر الفريق الثاني --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.grade})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+                وقت الإجابة لكل سؤال (بالثواني - الافتراضي 60 ثانية)
+              </label>
+              <input
+                type="number"
+                min={10}
+                max={300}
+                value={dbState.liveGame.questionDurationSeconds}
+                onChange={(e) =>
+                  updateLiveGameConfig({
+                    questionDurationSeconds: Math.max(
+                      10,
+                      Number(e.target.value) || 60
+                    ),
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 cursor-pointer text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={dbState.liveGame.includeDiagonals}
+                onChange={(e) =>
+                  updateLiveGameConfig({ includeDiagonals: e.target.checked })
+                }
+                className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+              />
+              <span>تضمين الخط القطري (المائل) ضمن شروط الفوز</span>
+            </label>
+
+            <div className="pt-2 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleStartCompetition}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-900 cursor-pointer"
+              >
+                <Play className="h-4 w-4" />
+                <span>تشغيل المسابقة الآن</span>
+              </button>
+
+              {dbState.liveGame.status !== 'idle' && (
+                <button
+                  type="button"
+                  onClick={() => resetMatchToIdle(dbState.liveGame)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>إعادة للانتظار</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 9 Cells Configuration */}
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  تخصيص المواد في الخانات التسع ({dbState.liveGame.grade})
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  يتم سحب الأسئلة المعتمدة تلقائياً لكل خانة من بنك المرحلة المحددة فقط.
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-slate-500">
+                المستويات 2 و 3: قريباً
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {dbState.liveGame.board.map((cell, idx) => {
+                const count = getApprovedQuestionsForCell(
+                  dbState.questions,
+                  dbState.liveGame.grade,
+                  cell.subject,
+                  dbState.liveGame.level
+                ).length;
+
+                return (
+                  <div
+                    key={cell.index}
+                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs text-slate-500">
+                      <span>خانة رقم {idx + 1}</span>
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          count > 0 ? 'text-emerald-700' : 'text-rose-600'
+                        }`}
+                      >
+                        {count} معتمد
+                      </span>
+                    </div>
+                    <select
+                      value={cell.subject}
+                      onChange={(e) =>
+                        handleCellSubjectChange(idx, e.target.value)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-none"
+                    >
+                      {dbState.subjects.map((subj) => (
+                        <option key={subj} value={subj}>
+                          {subj}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Add custom subject */}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={newSubjectInput}
+                onChange={(e) => setNewSubjectInput(e.target.value)}
+                placeholder="إضافة اسم مادة جديدة..."
+                className="flex-1 min-w-[200px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-emerald-700 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddSubject}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>إضافة مادة</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: INCOMING TEACHER SUBMISSIONS */}
+      {activeTab === 'inbox' && (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  الأسئلة المرسلة من المدرسين مع أجوبتها
+                </h2>
+                <p className="text-sm text-slate-600">
+                  راجع دفعات الأسئلة، عدّل أو احذف ما تشاء، ثم اعتمدها لإضافتها إلى بنك الأسئلة الخاص بالمرحلة.
+                </p>
+              </div>
+              {submittedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    approveAllSubmittedQuestions(
+                      allQuestions.filter((q) => q.status === 'submitted')
+                    ).then(() => notify('تم اعتماد جميع الأسئلة المرسلة بنجاح.'))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>اعتماد كل الأسئلة المرسلة ({submittedCount})</span>
+                </button>
+              )}
+            </div>
+
+            {batchesList.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                لا توجد دفعات أسئلة مرسلة من المدرسين حتى الآن.
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {batchesList.map((batch: SubmissionBatch) => {
+                  const batchQuestions = (batch.questionIds || [])
+                    .map((id) => dbState.questions[id])
+                    .filter(Boolean);
+
+                  return (
+                    <div
+                      key={batch.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                        <div className="space-y-1">
+                          <div className="font-display text-base font-bold text-slate-900">
+                            {batch.teacherName} · {batch.subject} · {batch.grade}
+                          </div>
+                          <div className="text-xs text-slate-500 tabular-nums">
+                            المستوى {batch.level} · {batchQuestions.length} سؤال · الحالة:{' '}
+                            <span className="font-bold text-slate-800">
+                              {batch.status === 'approved'
+                                ? 'معتمدة في البنك'
+                                : batch.status === 'returned'
+                                  ? 'مُرجعة للتعديل'
+                                  : 'بانتظار المراجعة'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              approveBatchQuestions(batch).then(() =>
+                                notify(`تم اعتماد أسئلة ${batch.subject} (${batch.grade}).`)
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>اعتماد الدفعة</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              returnBatchToTeacher(
+                                batch,
+                                'يرجى مراجعة الأسئلة وإعادة الإرسال'
+                              ).then(() =>
+                                notify('تم إرجاع الدفعة إلى المدرس للتعديل.')
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>إرجاع للتعديل</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {batchQuestions.map((q, qIdx) => (
+                          <div
+                            key={q.id}
+                            className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-500">
+                                س{qIdx + 1} ·{' '}
+                                {q.status === 'approved'
+                                  ? 'معتمد'
+                                  : q.status === 'rejected'
+                                    ? 'مُرجع'
+                                    : 'قيد المراجعة'}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    saveQuestion({
+                                      ...q,
+                                      status: 'approved',
+                                    }).then(() => notify('تم اعتماد السؤال.'))
+                                  }
+                                  title="اعتماد السؤال"
+                                  className="rounded p-1 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                                >
+                                  <Check className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingQuestion(q)}
+                                  title="تعديل السؤال"
+                                  className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  <Edit3 className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    deleteQuestion(q.id).then(() =>
+                                      notify('تم حذف السؤال.')
+                                    )
+                                  }
+                                  title="حذف السؤال"
+                                  className="rounded p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <p className="font-display text-sm font-bold text-slate-900">
+                              {q.text}
+                            </p>
+
+                            <div className="grid grid-cols-2 gap-1.5 text-xs">
+                              {q.options.map((opt, oIdx) => (
+                                <div
+                                  key={oIdx}
+                                  className={`rounded-lg px-2.5 py-1.5 border ${
+                                    q.correctIndex === oIdx
+                                      ? 'border-emerald-300 bg-emerald-50 font-bold text-emerald-900'
+                                      : 'border-slate-100 bg-slate-50 text-slate-700'
+                                  }`}
+                                >
+                                  {OPTION_LETTERS[oIdx]}) {opt}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: ISOLATED QUESTION BANK BY GRADE */}
+      {activeTab === 'bank' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                بنك الأسئلة المعزول حسب المرحلة الدراسية
+              </h2>
+              <p className="text-sm text-slate-600">
+                كل مرحلة دراسية معزولة تماماً عن الأخرى لضمان دقة مستوى الأسئلة.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAddQuestion((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>إضافة سؤال مباشر</span>
+            </button>
+          </div>
+
+          {showAddQuestion && (
+            <form
+              onSubmit={handleCreateAdminQuestion}
+              className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-4"
+            >
+              <h3 className="font-display text-base font-bold text-slate-900">
+                إضافة سؤال واعتماده مباشرة
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    المرحلة الدراسية
+                  </label>
+                  <select
+                    value={newQGrade}
+                    onChange={(e) =>
+                      setNewQGrade(e.target.value as GradeLevel)
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {GRADE_LEVELS.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    المادة الدراسية
+                  </label>
+                  <select
+                    value={newQSubject}
+                    onChange={(e) => setNewQSubject(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  >
+                    {dbState.subjects.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  نص السؤال
+                </label>
+                <input
+                  type="text"
+                  value={newQText}
+                  onChange={(e) => setNewQText(e.target.value)}
+                  placeholder="اكتب نص السؤال هنا..."
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {newQOptions.map((opt, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="newQCorrect"
+                      checked={newQCorrect === idx}
+                      onChange={() => setNewQCorrect(idx)}
+                      className="h-4 w-4 text-emerald-700"
+                    />
+                    <input
+                      type="text"
+                      value={opt}
+                      onChange={(e) => {
+                        const copy = [...newQOptions] as [
+                          string,
+                          string,
+                          string,
+                          string,
+                        ];
+                        copy[idx] = e.target.value;
+                        setNewQOptions(copy);
+                      }}
+                      placeholder={`الاختيار (${OPTION_LETTERS[idx]})`}
+                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddQuestion(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-emerald-800 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                >
+                  حفظ واعتماد
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 pb-4">
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+              {GRADE_LEVELS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setBankGrade(g)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    bankGrade === g
+                      ? 'bg-white text-emerald-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+
+            <select
+              value={bankSubject}
+              onChange={(e) => setBankSubject(e.target.value)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800"
+            >
+              <option value="ALL">جميع المواد</option>
+              {dbState.subjects.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <span className="text-xs text-slate-500 tabular-nums">
+              عدد الأسئلة: {filteredBankQuestions.length}
+            </span>
+          </div>
+
+          {filteredBankQuestions.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              لا توجد أسئلة مسجلة في مرحلة ({bankGrade}) لهذا الفلتر.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredBankQuestions.map((q) => (
+                <div
+                  key={q.id}
+                  className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span>
+                      {q.subject} · {q.teacherName} ·{' '}
+                      <strong
+                        className={
+                          q.status === 'approved'
+                            ? 'text-emerald-700'
+                            : 'text-amber-700'
+                        }
+                      >
+                        {q.status === 'approved'
+                          ? 'معتمد'
+                          : q.status === 'submitted'
+                            ? 'بانتظار الاعتماد'
+                            : q.status === 'rejected'
+                              ? 'مُرجع'
+                              : 'مسودة'}
+                      </strong>
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {q.status !== 'approved' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            saveQuestion({ ...q, status: 'approved' }).then(
+                              () => notify('تم اعتماد السؤال.')
+                            )
+                          }
+                          title="اعتماد"
+                          className="rounded p-1 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setEditingQuestion(q)}
+                        title="تعديل"
+                        className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      >
+                        <Edit3 className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          deleteQuestion(q.id).then(() =>
+                            notify('تم حذف السؤال.')
+                          )
+                        }
+                        title="حذف"
+                        className="rounded p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <p className="font-display text-sm font-bold text-slate-900">
+                    {q.text}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 text-xs">
+                    {q.options.map((opt, idx) => (
+                      <div
+                        key={idx}
+                        className={`rounded-lg px-2.5 py-1.5 border ${
+                          q.correctIndex === idx
+                            ? 'border-emerald-300 bg-emerald-50 font-bold text-emerald-900'
+                            : 'border-slate-100 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        {OPTION_LETTERS[idx]}) {opt}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: TEACHERS MANAGEMENT */}
+      {activeTab === 'teachers' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveTeacher}
+            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
+          >
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {editingTeacherId ? 'تعديل بيانات المدرس' : 'إضافة مدرس جديد'}
+            </h2>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                اسم المدرس
+              </label>
+              <input
+                type="text"
+                value={teacherName}
+                onChange={(e) => setTeacherName(e.target.value)}
+                placeholder="مثال: الأستاذ أحمد محمد"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                الاختصاص (المادة التعليمية)
+              </label>
+              <select
+                value={teacherSubject}
+                onChange={(e) => setTeacherSubject(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+              >
+                {dbState.subjects.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                المرحلة المخصصة
+              </label>
+              <select
+                value={teacherGrade}
+                onChange={(e) =>
+                  setTeacherGrade(
+                    e.target.value as GradeLevel | 'جميع المراحل'
+                  )
+                }
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+              >
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+                <option value="جميع المراحل">جميع المراحل</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                رمز مرور دخول المدرس
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={teacherPasscode}
+                onChange={(e) => setTeacherPasscode(e.target.value)}
+                placeholder="مثال: PHY101"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left font-mono text-sm focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="submit"
+                className="flex-1 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+              >
+                {editingTeacherId ? 'حفظ التعديلات' : 'إضافة المدرس'}
+              </button>
+              {editingTeacherId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTeacherId(null);
+                    setTeacherName('');
+                    setTeacherPasscode('');
+                  }}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              قائمة المدرسين المسجلين
+            </h2>
+            {teachersList.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                لا يوجد مدرسون مسجلون حالياً.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                      <th className="py-3 px-2 font-semibold">الاسم</th>
+                      <th className="py-3 px-2 font-semibold">الاختصاص</th>
+                      <th className="py-3 px-2 font-semibold">المرحلة</th>
+                      <th className="py-3 px-2 font-semibold">رمز المرور</th>
+                      <th className="py-3 px-2 font-semibold">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {teachersList.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50/80">
+                        <td className="py-3 px-2 font-semibold text-slate-900">
+                          {t.name}
+                        </td>
+                        <td className="py-3 px-2 text-slate-700">
+                          {t.subject}
+                        </td>
+                        <td className="py-3 px-2 text-slate-600">{t.grade}</td>
+                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800">
+                          {t.passcode}
+                        </td>
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingTeacherId(t.id);
+                                setTeacherName(t.name);
+                                setTeacherSubject(t.subject);
+                                setTeacherGrade(t.grade);
+                                setTeacherPasscode(t.passcode);
+                              }}
+                              className="rounded p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                deleteTeacher(t.id).then(() =>
+                                  notify('تم حذف المدرس.')
+                                )
+                              }
+                              className="rounded p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: TEAMS & SCORES MANAGEMENT */}
+      {activeTab === 'teams' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <form
+            onSubmit={handleSaveTeam}
+            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
+          >
+            <h2 className="font-display text-lg font-bold text-slate-900">
+              {editingTeamId
+                ? 'تعديل المجموعة المتنافسة'
+                : 'إضافة مجموعة متسابقين جديدة'}
+            </h2>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                اسم المجموعة
+              </label>
+              <input
+                type="text"
+                value={teamName}
+                onChange={(e) => setTeamName(e.target.value)}
+                placeholder="مثال: فريق الأوائل (الأول أ)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                المرحلة الدراسية
+              </label>
+              <select
+                value={teamGrade}
+                onChange={(e) => setTeamGrade(e.target.value as GradeLevel)}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+              >
+                {GRADE_LEVELS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                رمز مرور المجموعة (قابل للتغيير في أي وقت)
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={teamPasscode}
+                onChange={(e) => setTeamPasscode(e.target.value)}
+                placeholder="مثال: T100"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left font-mono text-sm focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 mb-1">
+                النقاط المحفوظة
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={teamPoints}
+                onChange={(e) => setTeamPoints(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm tabular-nums focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="submit"
+                className="flex-1 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+              >
+                {editingTeamId ? 'حفظ التعديل' : 'إضافة المجموعة'}
+              </button>
+              {editingTeamId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingTeamId(null);
+                    setTeamName('');
+                    setTeamPasscode('');
+                    setTeamPoints(0);
+                  }}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                الفرق المسجلة ونقاطها المحفوظة
+              </h2>
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <Award className="h-4 w-4 text-amber-600" />
+                <span>محفوظة تلقائياً في السحابة</span>
+              </span>
+            </div>
+
+            {teamsList.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+                لا توجد مجموعات متنافسة مسجلة حالياً.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-right text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                      <th className="py-3 px-2 font-semibold">اسم المجموعة</th>
+                      <th className="py-3 px-2 font-semibold">المرحلة</th>
+                      <th className="py-3 px-2 font-semibold">رمز المرور</th>
+                      <th className="py-3 px-2 font-semibold">النقاط</th>
+                      <th className="py-3 px-2 font-semibold">فوز / تعادل</th>
+                      <th className="py-3 px-2 font-semibold">إجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {teamsList.map((team) => (
+                      <tr key={team.id} className="hover:bg-slate-50/80">
+                        <td className="py-3 px-2 font-semibold text-slate-900">
+                          {team.name}
+                        </td>
+                        <td className="py-3 px-2 text-slate-600">
+                          {team.grade}
+                        </td>
+                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800">
+                          {team.passcode}
+                        </td>
+                        <td className="py-3 px-2 font-mono font-bold text-slate-900 tabular-nums">
+                          {team.points}
+                        </td>
+                        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">
+                          {team.wins} / {team.draws}
+                        </td>
+                        <td className="py-3 px-2">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingTeamId(team.id);
+                                setTeamName(team.name);
+                                setTeamPasscode(team.passcode);
+                                setTeamGrade(team.grade);
+                                setTeamPoints(team.points);
+                              }}
+                              className="rounded p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                deleteTeam(team.id).then(() =>
+                                  notify('تم حذف المجموعة.')
+                                )
+                              }
+                              className="rounded p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* EDIT QUESTION MODAL */}
+      {editingQuestion && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveEditedQuestion}
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-display text-lg font-bold text-slate-900">
+                تعديل السؤال وإعادة اعتماده
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="rounded p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  المرحلة
+                </label>
+                <select
+                  value={editingQuestion.grade}
+                  onChange={(e) =>
+                    setEditingQuestion({
+                      ...editingQuestion,
+                      grade: e.target.value as GradeLevel,
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  الحالة
+                </label>
+                <select
+                  value={editingQuestion.status}
+                  onChange={(e) =>
+                    setEditingQuestion({
+                      ...editingQuestion,
+                      status: e.target.value as QuestionItem['status'],
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="approved">معتمد</option>
+                  <option value="submitted">قيد المراجعة</option>
+                  <option value="rejected">مُرجع للتعديل</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                نص السؤال
+              </label>
+              <textarea
+                rows={2}
+                value={editingQuestion.text}
+                onChange={(e) =>
+                  setEditingQuestion({
+                    ...editingQuestion,
+                    text: e.target.value,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                الاختيارات الأربعة (حدد الإجابة الصحيحة)
+              </label>
+              {editingQuestion.options.map((opt, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="editCorrect"
+                    checked={editingQuestion.correctIndex === idx}
+                    onChange={() =>
+                      setEditingQuestion({
+                        ...editingQuestion,
+                        correctIndex: idx,
+                      })
+                    }
+                    className="h-4 w-4 text-emerald-700"
+                  />
+                  <input
+                    type="text"
+                    value={opt}
+                    onChange={(e) => {
+                      const nextOpts = [...editingQuestion.options] as [
+                        string,
+                        string,
+                        string,
+                        string,
+                      ];
+                      nextOpts[idx] = e.target.value;
+                      setEditingQuestion({
+                        ...editingQuestion,
+                        options: nextOpts,
+                      });
+                    }}
+                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingQuestion(null)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-800 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+              >
+                حفظ التغييرات
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

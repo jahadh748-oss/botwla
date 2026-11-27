@@ -1,0 +1,155 @@
+export type GradeLevel = 'الأول متوسط' | 'الثاني متوسط' | 'الثالث متوسط';
+
+export const GRADE_LEVELS: GradeLevel[] = [
+  'الأول متوسط',
+  'الثاني متوسط',
+  'الثالث متوسط',
+];
+
+export const DEFAULT_SUBJECTS: string[] = [
+  'الفيزياء',
+  'الكيمياء',
+  'الأحياء',
+  'الرياضيات',
+  'اللغة العربية',
+  'اللغة الإنجليزية',
+  'الاجتماعيات',
+  'التربية الإسلامية',
+  'الحاسوب',
+];
+
+export const ADMIN_PASSCODE = 'A60B50';
+
+export type QuestionStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
+
+export interface Teacher {
+  id: string;
+  name: string;
+  subject: string;
+  grade: GradeLevel | 'جميع المراحل';
+  passcode: string;
+  createdAt: number;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  passcode: string;
+  grade: GradeLevel;
+  points: number;
+  wins: number;
+  draws: number;
+  matchesPlayed: number;
+  createdAt: number;
+}
+
+export interface QuestionItem {
+  id: string;
+  text: string;
+  options: [string, string, string, string];
+  correctIndex: number; // 0..3
+  subject: string;
+  grade: GradeLevel;
+  level: number; // 1 = تقاطع المعلومات X.O
+  teacherId: string;
+  teacherName: string;
+  status: QuestionStatus;
+  batchId?: string;
+  adminNote?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SubmissionBatch {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  subject: string;
+  grade: GradeLevel;
+  level: number;
+  status: 'submitted' | 'approved' | 'partial' | 'returned';
+  questionIds: string[];
+  submittedAt: number;
+  adminNote?: string;
+}
+
+export interface BoardCell {
+  index: number;
+  subject: string;
+  owner: 'X' | 'O' | null;
+  locked: boolean;
+  answeredByTeamName?: string;
+}
+
+export interface ActiveQuestionState {
+  cellIndex: number;
+  questionId: string;
+  text: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  subject: string;
+  startedAt: number;
+  durationSeconds: number;
+  answered: boolean;
+  selectedOption: number | null;
+  isCorrect: boolean | null;
+  timedOut: boolean;
+}
+
+export interface LastTurnFeedback {
+  type: 'correct' | 'wrong' | 'timeout';
+  teamSymbol: 'X' | 'O';
+  teamName: string;
+  subject: string;
+  message: string;
+  timestamp: number;
+}
+
+export interface MatchHistoryEntry {
+  id: string;
+  date: number;
+  grade: GradeLevel;
+  level: number;
+  teamXId: string;
+  teamXName: string;
+  teamOId: string;
+  teamOName: string;
+  winner: 'X' | 'O' | 'DRAW';
+  pointsAwardedX: number;
+  pointsAwardedO: number;
+}
+
+export interface LiveGameState {
+  status: 'idle' | 'live' | 'paused' | 'finished';
+  level: number;
+  grade: GradeLevel;
+  questionDurationSeconds: number;
+  includeDiagonals: boolean;
+  teamXId: string | null;
+  teamOId: string | null;
+  currentTurn: 'X' | 'O';
+  board: BoardCell[];
+  activeQuestion: ActiveQuestionState | null;
+  lastFeedback: LastTurnFeedback | null;
+  winner: 'X' | 'O' | 'DRAW' | null;
+  winningLine: number[] | null;
+  usedQuestionIdsBySubject: Record<string, string[]>;
+  startedAt: number | null;
+  updatedAt: number;
+}
+
+export interface AppDatabaseState {
+  teachers: Record<string, Teacher>;
+  teams: Record<string, Team>;
+  questions: Record<string, QuestionItem>;
+  batches: Record<string, SubmissionBatch>;
+  subjects: string[];
+  liveGame: LiveGameState;
+  matchHistory: Record<string, MatchHistoryEntry>;
+}
+
+export type UserSession =
+  | { role: 'guest' }
+  | { role: 'admin' }
+  | { role: 'teacher'; teacherId: string }
+  | { role: 'team'; teamId: string };
