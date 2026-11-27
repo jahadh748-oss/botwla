@@ -204,8 +204,14 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
     setIsSubmitting(true);
     try {
       await submitAnswer(dbState, optIndex);
-    } catch {
-      setActionError('حدث خطأ أثناء إرسال الإجابة.');
+    } catch (err) {
+      console.error('submitAnswer failed:', err);
+      const msg = err instanceof Error ? err.message : '';
+      setActionError(
+        msg
+          ? `حدث خطأ أثناء إرسال الإجابة: ${msg}`
+          : 'حدث خطأ أثناء إرسال الإجابة.'
+      );
     } finally {
       setIsSubmitting(false);
     }

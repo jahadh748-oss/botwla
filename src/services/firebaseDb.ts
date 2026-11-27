@@ -23,6 +23,22 @@ import { checkBoardOutcome, pickNonRepeatingQuestion } from '../utils/gameLogic'
 
 const ROOT_PATH = 'alhamza_championship';
 
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function createDefaultBoard(subjects: string[] = DEFAULT_SUBJECTS): BoardCell[] {
   return Array.from({ length: 9 }, (_, index) => ({
     index,
@@ -81,7 +97,9 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
       subject: cell?.subject || subjects[idx] || DEFAULT_SUBJECTS[idx],
       owner: cell?.owner === 'X' || cell?.owner === 'O' ? cell.owner : null,
       locked: Boolean(cell?.locked),
-      answeredByTeamName: cell?.answeredByTeamName,
+      ...(cell?.answeredByTeamName
+        ? { answeredByTeamName: cell.answeredByTeamName }
+        : {}),
     };
   });
 
@@ -189,10 +207,10 @@ export async function saveSubjects(subjects: string[]): Promise<void> {
 
 // ---------- Questions & Batches CRUD ----------
 export async function saveQuestion(question: QuestionItem): Promise<void> {
-  const clean: QuestionItem = {
+  const clean: QuestionItem = stripUndefined({
     ...question,
     updatedAt: Date.now(),
-  };
+  });
   await set(ref(rtdb, `${ROOT_PATH}/questions/${question.id}`), clean);
 }
 
@@ -237,7 +255,7 @@ export async function submitTeacherBatch(
   };
   updates[`${ROOT_PATH}/batches/${batchId}`] = batch;
 
-  await update(ref(rtdb), updates);
+  await update(ref(rtdb), stripUndefined(updates));
 }
 
 export async function approveBatchQuestions(batch: SubmissionBatch): Promise<void> {
@@ -285,7 +303,9 @@ export async function updateLiveGameConfig(
 ): Promise<void> {
   const updates: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(partial)) {
-    updates[`${ROOT_PATH}/liveGame/${k}`] = v;
+    if (v !== undefined) {
+      updates[`${ROOT_PATH}/liveGame/${k}`] = stripUndefined(v);
+    }
   }
   updates[`${ROOT_PATH}/liveGame/updatedAt`] = Date.now();
   await update(ref(rtdb), updates);
@@ -314,7 +334,7 @@ export async function startNewMatch(
     updatedAt: Date.now(),
   };
 
-  await set(ref(rtdb, `${ROOT_PATH}/liveGame`), nextGame);
+  await set(ref(rtdb, `${ROOT_PATH}/liveGame`), stripUndefined(nextGame));
 }
 
 export async function resetMatchToIdle(
@@ -414,15 +434,22 @@ export async function submitAnswer(
   const now = Date.now();
 
   const updatedBoard = liveGame.board.map((c, idx) => {
+    const cleanCell: BoardCell = {
+      index: idx,
+      subject: c.subject,
+      owner: c.owner ?? null,
+      locked: Boolean(c.locked),
+      ...(c.answeredByTeamName ? { answeredByTeamName: c.answeredByTeamName } : {}),
+    };
     if (idx === aq.cellIndex && isCorrect) {
       return {
-        ...c,
+        ...cleanCell,
         owner: currentSymbol,
         locked: true,
         answeredByTeamName: activeTeamName,
       };
     }
-    return c;
+    return cleanCell;
   });
 
   const outcome = isCorrect
@@ -529,7 +556,7 @@ export async function submitAnswer(
     updates[`${ROOT_PATH}/liveGame/currentTurn`] = nextTurn;
   }
 
-  await update(ref(rtdb), updates);
+  await update(ref(rtdb), stripUndefined(updates));
 }
 
 export async function triggerQuestionTimeout(
