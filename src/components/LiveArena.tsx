@@ -29,6 +29,7 @@ import {
 } from '../services/firebaseDb';
 import { getApprovedQuestionsForCell } from '../utils/gameLogic';
 import { soundEngine } from '../services/soundEngine';
+import arenaBannerImg from '../assets/images/arena_banner_1795799572344.jpg';
 
 interface LiveArenaProps {
   dbState: AppDatabaseState;
@@ -308,7 +309,7 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
         <div className="space-y-6">
           <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
             <img
-              src="/src/assets/images/arena_banner_1795799572344.jpg"
+              src={arenaBannerImg}
               alt="قاعة بطولة متوسطة الحمزة للبنين للمسابقات التعليمية"
               referrerPolicy="no-referrer"
               className="h-72 sm:h-80 w-full object-cover opacity-65"

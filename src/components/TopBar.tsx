@@ -1,6 +1,7 @@
 import React from 'react';
 import { AppDatabaseState, UserSession } from '../types/competition';
 import { soundEngine } from '../services/soundEngine';
+import championshipEmblem from '../assets/images/championship_emblem_1795799570955.jpg';
 
 export type ActiveView = 'arena' | 'admin' | 'teacher' | 'leaderboard' | 'rules';
 
@@ -47,7 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="flex items-center gap-3 text-right whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-emerald-700 rounded-lg"
         >
           <img
-            src="/src/assets/images/championship_emblem_1795799570955.jpg"
+            src={championshipEmblem}
             alt="شعار بطولة متوسطة الحمزة للبنين"
             referrerPolicy="no-referrer"
             className="h-9 w-9 rounded-lg object-cover border border-slate-200 bg-slate-900 shrink-0"
