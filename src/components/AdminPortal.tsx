@@ -14,6 +14,10 @@ import {
   RotateCcw,
   Sparkles,
   Award,
+  Moon,
+  Sun,
+  Maximize2,
+  Columns2,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -39,9 +43,11 @@ import {
   saveTeam,
   seedSchoolStarterData,
   startNewMatch,
+  updateAppSettings,
   updateLiveGameConfig,
 } from '../services/firebaseDb';
 import { getApprovedQuestionsForCell } from '../utils/gameLogic';
+import { getSubjectCellPalette } from '../utils/subjectColors';
 import { soundEngine } from '../services/soundEngine';
 
 interface AdminPortalProps {
@@ -113,6 +119,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const submittedCount = allQuestions.filter(
     (q) => q.status === 'submitted'
   ).length;
+
+  const isDarkMode = dbState.settings?.themeMode === 'dark';
+  const questionDisplayMode = dbState.settings?.questionDisplayMode || 'focus';
 
   const notify = (msg: string) => {
     setErrorNotice('');
@@ -201,7 +210,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         t.id !== editingTeacherId
     );
     if (duplicate) {
-      fail(`رمز المرور (${teacherPasscode}) مستخدم مسبقاً للمدرس ${duplicate.name}.`);
+      fail(
+        `رمز المرور (${teacherPasscode}) مستخدم مسبقاً للمدرس ${duplicate.name}.`
+      );
       return;
     }
 
@@ -239,7 +250,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         t.passcode.trim() === teamPasscode.trim() && t.id !== editingTeamId
     );
     if (duplicate) {
-      fail(`رمز المرور (${teamPasscode}) مستخدم لمجموعة أخرى (${duplicate.name}).`);
+      fail(
+        `رمز المرور (${teamPasscode}) مستخدم لمجموعة أخرى (${duplicate.name}).`
+      );
       return;
     }
 
@@ -347,16 +360,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     return true;
   });
 
+  const inputClass =
+    'w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none';
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
       {/* Admin Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
         <div>
-          <h1 className="font-display text-2xl font-extrabold text-slate-900">
+          <h1 className="font-display text-2xl font-extrabold text-slate-900 dark:text-slate-50">
             بوابة مدير البطولة والتحكم المركزي
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            إدارة المدرسين، الفرق المتنافسة، مراجعة واعتماد الأسئلة المعزولة حسب المرحلة، وتشغيل المسابقة المباشرة.
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+            إدارة المدرسين، الفرق المتنافسة، مراجعة واعتماد الأسئلة المعزولة حسب المرحلة، وتعميم إعدادات العرض والمظهر.
           </p>
         </div>
 
@@ -365,16 +381,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             type="button"
             disabled={busy}
             onClick={handleSeedDemo}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
           >
-            <Sparkles className="h-4 w-4 text-amber-600" />
+            <Sparkles className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             <span>تعبئة بيانات تأسيسية جاهزة</span>
           </button>
 
           <button
             type="button"
             onClick={onGoToLiveArena}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
           >
             <span>عرض شاشة اللعب المباشر</span>
           </button>
@@ -383,28 +399,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
       {/* Notices */}
       {statusNotice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-4 py-3 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
           {statusNotice}
         </div>
       )}
       {errorNotice && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+          className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm font-semibold text-rose-800 dark:text-rose-200"
         >
           {errorNotice}
         </div>
       )}
 
       {/* Segmented Navigation Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-200/70 p-1">
+      <div className="flex items-center gap-1 overflow-x-auto rounded-xl bg-slate-200/70 dark:bg-slate-800 p-1">
         <button
           type="button"
           onClick={() => setActiveTab('match')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             activeTab === 'match'
-              ? 'bg-white text-emerald-800 shadow-xs'
-              : 'text-slate-700 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Settings className="h-4 w-4" />
@@ -416,8 +432,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           onClick={() => setActiveTab('inbox')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             activeTab === 'inbox'
-              ? 'bg-white text-emerald-800 shadow-xs'
-              : 'text-slate-700 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Inbox className="h-4 w-4" />
@@ -429,8 +445,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           onClick={() => setActiveTab('bank')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             activeTab === 'bank'
-              ? 'bg-white text-emerald-800 shadow-xs'
-              : 'text-slate-700 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Database className="h-4 w-4" />
@@ -442,8 +458,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           onClick={() => setActiveTab('teachers')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             activeTab === 'teachers'
-              ? 'bg-white text-emerald-800 shadow-xs'
-              : 'text-slate-700 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <GraduationCap className="h-4 w-4" />
@@ -455,8 +471,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           onClick={() => setActiveTab('teams')}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
             activeTab === 'teams'
-              ? 'bg-white text-emerald-800 shadow-xs'
-              : 'text-slate-700 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           <Users className="h-4 w-4" />
@@ -464,213 +480,318 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </button>
       </div>
 
-      {/* TAB 1: MATCH SETUP & LAUNCH */}
+      {/* TAB 1: MATCH SETUP & GLOBAL DISPLAY SETTINGS */}
       {activeTab === 'match' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              إعدادات الجولة الأولى (تقاطع المعلومات X . O)
-            </h2>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                المرحلة الدراسية (تُعزل الأسئلة حسب المرحلة المختارة)
-              </label>
-              <select
-                value={dbState.liveGame.grade}
-                onChange={(e) =>
-                  updateLiveGameConfig({
-                    grade: e.target.value as GradeLevel,
-                  })
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-emerald-700 focus:outline-none"
-              >
-                {GRADE_LEVELS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="space-y-6">
+          {/* Admin-only Global Display Settings */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
               <div>
-                <label className="block text-sm font-semibold text-blue-800 mb-1.5">
-                  المتنافس الأول (علامة X)
-                </label>
-                <select
-                  value={dbState.liveGame.teamXId || ''}
-                  onChange={(e) =>
-                    updateLiveGameConfig({
-                      teamXId: e.target.value || null,
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="">-- اختر الفريق الأول --</option>
-                  {teamsList.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.grade})
-                    </option>
-                  ))}
-                </select>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
+                  إعدادات المظهر وعرض الأسئلة (تُعمّم فوراً على كافة المستخدمين)
+                </h2>
+                <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  يتحكم مدير التطبيق حصرياً بهذه الإعدادات وتُطبّق تلقائياً على شاشات المتنافسين والمدرسين.
+                </p>
               </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-rose-800 mb-1.5">
-                  المتنافس الثاني (علامة O)
-                </label>
-                <select
-                  value={dbState.liveGame.teamOId || ''}
-                  onChange={(e) =>
-                    updateLiveGameConfig({
-                      teamOId: e.target.value || null,
-                    })
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-rose-600 focus:outline-none"
-                >
-                  <option value="">-- اختر الفريق الثاني --</option>
-                  {teamsList.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.grade})
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-wrap items-center gap-4">
+                {/* Global Theme Mode Toggle */}
+                <div className="space-y-1">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    مظهر التطبيق العام
+                  </span>
+                  <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppSettings({ themeMode: 'light' }).then(() =>
+                          notify('تم تعميم الوضع الفاتح على كافة المستخدمين.')
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                        !isDarkMode
+                          ? 'bg-white text-emerald-800 shadow-xs'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Sun className="h-3.5 w-3.5" />
+                      <span>الوضع الفاتح</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppSettings({ themeMode: 'dark' }).then(() =>
+                          notify('تم تعميم الوضع الداكن على كافة المستخدمين.')
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                        isDarkMode
+                          ? 'bg-slate-700 text-amber-300 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Moon className="h-3.5 w-3.5" />
+                      <span>الوضع الداكن</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Global Question Display Mode Toggle */}
+                <div className="space-y-1">
+                  <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    أسلوب ظهور الأسئلة للجميع
+                  </span>
+                  <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppSettings({
+                          questionDisplayMode: 'focus',
+                        }).then(() =>
+                          notify(
+                            'تم تعميم العرض المباشر للأسئلة (إخفاء الرقعة أثناء السؤال ثم العودة لها بعد الإجابة).'
+                          )
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                        questionDisplayMode === 'focus'
+                          ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                      <span>الظهور المباشر للسؤال</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAppSettings({
+                          questionDisplayMode: 'split',
+                        }).then(() =>
+                          notify(
+                            'تم تعميم العرض الجانبي (ظهور الرقعة والسؤال معاً).'
+                          )
+                        )
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer transition-colors ${
+                        questionDisplayMode === 'split'
+                          ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <Columns2 className="h-3.5 w-3.5" />
+                      <span>الرقعة والسؤال معاً</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                وقت الإجابة لكل سؤال (بالثواني - الافتراضي 60 ثانية)
-              </label>
-              <input
-                type="number"
-                min={10}
-                max={300}
-                value={dbState.liveGame.questionDurationSeconds}
-                onChange={(e) =>
-                  updateLiveGameConfig({
-                    questionDurationSeconds: Math.max(
-                      10,
-                      Number(e.target.value) || 60
-                    ),
-                  })
-                }
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm text-slate-900 tabular-nums focus:border-emerald-700 focus:outline-none"
-              />
-            </div>
-
-            <label className="flex items-center gap-2.5 cursor-pointer text-sm text-slate-700">
-              <input
-                type="checkbox"
-                checked={dbState.liveGame.includeDiagonals}
-                onChange={(e) =>
-                  updateLiveGameConfig({ includeDiagonals: e.target.checked })
-                }
-                className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
-              />
-              <span>تضمين الخط القطري (المائل) ضمن شروط الفوز</span>
-            </label>
-
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleStartCompetition}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-900 cursor-pointer"
-              >
-                <Play className="h-4 w-4" />
-                <span>تشغيل المسابقة الآن</span>
-              </button>
-
-              {dbState.liveGame.status !== 'idle' && (
-                <button
-                  type="button"
-                  onClick={() => resetMatchToIdle(dbState.liveGame)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>إعادة للانتظار</span>
-                </button>
-              )}
             </div>
           </div>
 
-          {/* 9 Cells Configuration */}
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
+                إعدادات الجولة الأولى (تقاطع المعلومات X . O)
+              </h2>
+
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
-                  تخصيص المواد في الخانات التسع ({dbState.liveGame.grade})
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  يتم سحب الأسئلة المعتمدة تلقائياً لكل خانة من بنك المرحلة المحددة فقط.
-                </p>
+                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                  المرحلة الدراسية (تُعزل الأسئلة حسب المرحلة المختارة)
+                </label>
+                <select
+                  value={dbState.liveGame.grade}
+                  onChange={(e) =>
+                    updateLiveGameConfig({
+                      grade: e.target.value as GradeLevel,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <span className="text-xs font-semibold text-slate-500">
-                المستويات 2 و 3: قريباً
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {dbState.liveGame.board.map((cell, idx) => {
-                const count = getApprovedQuestionsForCell(
-                  dbState.questions,
-                  dbState.liveGame.grade,
-                  cell.subject,
-                  dbState.liveGame.level
-                ).length;
-
-                return (
-                  <div
-                    key={cell.index}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-semibold text-blue-800 dark:text-blue-300 mb-1.5">
+                    المتنافس الأول (علامة X)
+                  </label>
+                  <select
+                    value={dbState.liveGame.teamXId || ''}
+                    onChange={(e) =>
+                      updateLiveGameConfig({
+                        teamXId: e.target.value || null,
+                      })
+                    }
+                    className={inputClass}
                   >
-                    <div className="flex items-center justify-between text-xs text-slate-500">
-                      <span>خانة رقم {idx + 1}</span>
-                      <span
-                        className={`font-semibold tabular-nums ${
-                          count > 0 ? 'text-emerald-700' : 'text-rose-600'
-                        }`}
-                      >
-                        {count} معتمد
-                      </span>
-                    </div>
-                    <select
-                      value={cell.subject}
-                      onChange={(e) =>
-                        handleCellSubjectChange(idx, e.target.value)
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-none"
-                    >
-                      {dbState.subjects.map((subj) => (
-                        <option key={subj} value={subj}>
-                          {subj}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })}
+                    <option value="">-- اختر الفريق الأول --</option>
+                    {teamsList.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.grade})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-semibold text-rose-800 dark:text-rose-300 mb-1.5">
+                    المتنافس الثاني (علامة O)
+                  </label>
+                  <select
+                    value={dbState.liveGame.teamOId || ''}
+                    onChange={(e) =>
+                      updateLiveGameConfig({
+                        teamOId: e.target.value || null,
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">-- اختر الفريق الثاني --</option>
+                    {teamsList.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.grade})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                  وقت الإجابة لكل سؤال (بالثواني - الافتراضي 60 ثانية)
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={300}
+                  value={dbState.liveGame.questionDurationSeconds}
+                  onChange={(e) =>
+                    updateLiveGameConfig({
+                      questionDurationSeconds: Math.max(
+                        10,
+                        Number(e.target.value) || 60
+                      ),
+                    })
+                  }
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 cursor-pointer text-sm text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={dbState.liveGame.includeDiagonals}
+                  onChange={(e) =>
+                    updateLiveGameConfig({ includeDiagonals: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>تضمين الخط القطري (المائل) ضمن شروط الفوز</span>
+              </label>
+
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleStartCompetition}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
+                >
+                  <Play className="h-4 w-4" />
+                  <span>تشغيل المسابقة الآن</span>
+                </button>
+
+                {dbState.liveGame.status !== 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() => resetMatchToIdle(dbState.liveGame)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>إعادة للانتظار</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Add custom subject */}
-            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={newSubjectInput}
-                onChange={(e) => setNewSubjectInput(e.target.value)}
-                placeholder="إضافة اسم مادة جديدة..."
-                className="flex-1 min-w-[200px] rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-emerald-700 focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={handleAddSubject}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>إضافة مادة</span>
-              </button>
+            {/* 9 Cells Configuration */}
+            <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
+                    تخصيص المواد في الخانات التسع الملونة ({dbState.liveGame.grade})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    يتم سحب الأسئلة المعتمدة تلقائياً لكل خانة من بنك المرحلة المحددة فقط.
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  المستويات 2 و 3: قريباً
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {dbState.liveGame.board.map((cell, idx) => {
+                  const count = getApprovedQuestionsForCell(
+                    dbState.questions,
+                    dbState.liveGame.grade,
+                    cell.subject,
+                    dbState.liveGame.level
+                  ).length;
+                  const palette = getSubjectCellPalette(idx);
+
+                  return (
+                    <div
+                      key={cell.index}
+                      className={`rounded-xl border p-3.5 space-y-2 ${palette.subtle}`}
+                    >
+                      <div className="flex items-center justify-between text-xs text-white/90">
+                        <span>خانة رقم {idx + 1}</span>
+                        <span className="font-bold tabular-nums">
+                          {count} معتمد
+                        </span>
+                      </div>
+                      <select
+                        value={cell.subject}
+                        onChange={(e) =>
+                          handleCellSubjectChange(idx, e.target.value)
+                        }
+                        className="w-full rounded-lg border border-white/30 bg-white/95 dark:bg-slate-900 px-2.5 py-2 text-sm font-bold text-slate-900 dark:text-white focus:outline-none"
+                      >
+                        {dbState.subjects.map((subj) => (
+                          <option key={subj} value={subj}>
+                            {subj}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Add custom subject */}
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newSubjectInput}
+                  onChange={(e) => setNewSubjectInput(e.target.value)}
+                  placeholder="إضافة اسم مادة جديدة..."
+                  className="flex-1 min-w-[200px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-emerald-700 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddSubject}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-emerald-600 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>إضافة مادة</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -679,13 +800,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {/* TAB 2: INCOMING TEACHER SUBMISSIONS */}
       {activeTab === 'inbox' && (
         <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                   الأسئلة المرسلة من المدرسين مع أجوبتها
                 </h2>
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-slate-600 dark:text-slate-300">
                   راجع دفعات الأسئلة، عدّل أو احذف ما تشاء، ثم اعتمدها لإضافتها إلى بنك الأسئلة الخاص بالمرحلة.
                 </p>
               </div>
@@ -697,7 +818,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       allQuestions.filter((q) => q.status === 'submitted')
                     ).then(() => notify('تم اعتماد جميع الأسئلة المرسلة بنجاح.'))
                   }
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
                 >
                   <Check className="h-4 w-4" />
                   <span>اعتماد كل الأسئلة المرسلة ({submittedCount})</span>
@@ -706,7 +827,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             {batchesList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                 لا توجد دفعات أسئلة مرسلة من المدرسين حتى الآن.
               </div>
             ) : (
@@ -719,16 +840,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   return (
                     <div
                       key={batch.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 space-y-4"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 p-5 space-y-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-3">
                         <div className="space-y-1">
-                          <div className="font-display text-base font-bold text-slate-900">
+                          <div className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
                             {batch.teacherName} · {batch.subject} · {batch.grade}
                           </div>
-                          <div className="text-xs text-slate-500 tabular-nums">
+                          <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                             المستوى {batch.level} · {batchQuestions.length} سؤال · الحالة:{' '}
-                            <span className="font-bold text-slate-800">
+                            <span className="font-bold text-slate-800 dark:text-slate-200">
                               {batch.status === 'approved'
                                 ? 'معتمدة في البنك'
                                 : batch.status === 'returned'
@@ -743,7 +864,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             type="button"
                             onClick={() =>
                               approveBatchQuestions(batch).then(() =>
-                                notify(`تم اعتماد أسئلة ${batch.subject} (${batch.grade}).`)
+                                notify(
+                                  `تم اعتماد أسئلة ${batch.subject} (${batch.grade}).`
+                                )
                               )
                             }
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer"
@@ -761,7 +884,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 notify('تم إرجاع الدفعة إلى المدرس للتعديل.')
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 cursor-pointer"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             <span>إرجاع للتعديل</span>
@@ -773,10 +896,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         {batchQuestions.map((q, qIdx) => (
                           <div
                             key={q.id}
-                            className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                            className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 space-y-2.5"
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <span className="text-xs font-bold text-slate-500">
+                              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                                 س{qIdx + 1} ·{' '}
                                 {q.status === 'approved'
                                   ? 'معتمد'
@@ -794,7 +917,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     }).then(() => notify('تم اعتماد السؤال.'))
                                   }
                                   title="اعتماد السؤال"
-                                  className="rounded p-1 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                                  className="rounded p-1 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
                                 >
                                   <Check className="h-4 w-4" />
                                 </button>
@@ -802,7 +925,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   type="button"
                                   onClick={() => setEditingQuestion(q)}
                                   title="تعديل السؤال"
-                                  className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                  className="rounded p-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                                 >
                                   <Edit3 className="h-4 w-4" />
                                 </button>
@@ -814,14 +937,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     )
                                   }
                                   title="حذف السؤال"
-                                  className="rounded p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  className="rounded p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </button>
                               </div>
                             </div>
 
-                            <p className="font-display text-sm font-bold text-slate-900">
+                            <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                               {q.text}
                             </p>
 
@@ -831,8 +954,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   key={oIdx}
                                   className={`rounded-lg px-2.5 py-1.5 border ${
                                     q.correctIndex === oIdx
-                                      ? 'border-emerald-300 bg-emerald-50 font-bold text-emerald-900'
-                                      : 'border-slate-100 bg-slate-50 text-slate-700'
+                                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                                      : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300'
                                   }`}
                                 >
                                   {OPTION_LETTERS[oIdx]}) {opt}
@@ -853,20 +976,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
       {/* TAB 3: ISOLATED QUESTION BANK BY GRADE */}
       {activeTab === 'bank' && (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                 بنك الأسئلة المعزول حسب المرحلة الدراسية
               </h2>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-slate-600 dark:text-slate-300">
                 كل مرحلة دراسية معزولة تماماً عن الأخرى لضمان دقة مستوى الأسئلة.
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowAddQuestion((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>إضافة سؤال مباشر</span>
@@ -876,22 +999,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           {showAddQuestion && (
             <form
               onSubmit={handleCreateAdminQuestion}
-              className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-5 space-y-4"
+              className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/30 p-5 space-y-4"
             >
-              <h3 className="font-display text-base font-bold text-slate-900">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
                 إضافة سؤال واعتماده مباشرة
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     المرحلة الدراسية
                   </label>
                   <select
                     value={newQGrade}
-                    onChange={(e) =>
-                      setNewQGrade(e.target.value as GradeLevel)
-                    }
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    onChange={(e) => setNewQGrade(e.target.value as GradeLevel)}
+                    className={inputClass}
                   >
                     {GRADE_LEVELS.map((g) => (
                       <option key={g} value={g}>
@@ -901,13 +1022,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     المادة الدراسية
                   </label>
                   <select
                     value={newQSubject}
                     onChange={(e) => setNewQSubject(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className={inputClass}
                   >
                     {dbState.subjects.map((s) => (
                       <option key={s} value={s}>
@@ -919,7 +1040,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   نص السؤال
                 </label>
                 <input
@@ -927,7 +1048,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   value={newQText}
                   onChange={(e) => setNewQText(e.target.value)}
                   placeholder="اكتب نص السؤال هنا..."
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className={inputClass}
                 />
               </div>
 
@@ -955,7 +1076,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         setNewQOptions(copy);
                       }}
                       placeholder={`الاختيار (${OPTION_LETTERS[idx]})`}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      className={inputClass}
                     />
                   </div>
                 ))}
@@ -965,13 +1086,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddQuestion(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 cursor-pointer"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-emerald-800 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                  className="rounded-lg bg-emerald-800 dark:bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-900 cursor-pointer"
                 >
                   حفظ واعتماد
                 </button>
@@ -980,8 +1101,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           )}
 
           {/* Filters */}
-          <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 pb-4">
-            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
               {GRADE_LEVELS.map((g) => (
                 <button
                   key={g}
@@ -989,8 +1110,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   onClick={() => setBankGrade(g)}
                   className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
                     bankGrade === g
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {g}
@@ -1001,7 +1122,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             <select
               value={bankSubject}
               onChange={(e) => setBankSubject(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-100"
             >
               <option value="ALL">جميع المواد</option>
               {dbState.subjects.map((s) => (
@@ -1011,13 +1132,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               ))}
             </select>
 
-            <span className="text-xs text-slate-500 tabular-nums">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               عدد الأسئلة: {filteredBankQuestions.length}
             </span>
           </div>
 
           {filteredBankQuestions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+            <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               لا توجد أسئلة مسجلة في مرحلة ({bankGrade}) لهذا الفلتر.
             </div>
           ) : (
@@ -1025,16 +1146,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {filteredBankQuestions.map((q) => (
                 <div
                   key={q.id}
-                  className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 p-4 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span>
                       {q.subject} · {q.teacherName} ·{' '}
                       <strong
                         className={
                           q.status === 'approved'
-                            ? 'text-emerald-700'
-                            : 'text-amber-700'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
                         }
                       >
                         {q.status === 'approved'
@@ -1056,7 +1177,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             )
                           }
                           title="اعتماد"
-                          className="rounded p-1 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                          className="rounded p-1 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
                         >
                           <Check className="h-4 w-4" />
                         </button>
@@ -1065,7 +1186,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         type="button"
                         onClick={() => setEditingQuestion(q)}
                         title="تعديل"
-                        className="rounded p-1 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        className="rounded p-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -1077,13 +1198,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           )
                         }
                         title="حذف"
-                        className="rounded p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        className="rounded p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
-                  <p className="font-display text-sm font-bold text-slate-900">
+                  <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     {q.text}
                   </p>
                   <div className="grid grid-cols-2 gap-1.5 text-xs">
@@ -1092,8 +1213,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         key={idx}
                         className={`rounded-lg px-2.5 py-1.5 border ${
                           q.correctIndex === idx
-                            ? 'border-emerald-300 bg-emerald-50 font-bold text-emerald-900'
-                            : 'border-slate-100 bg-slate-50 text-slate-700'
+                            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                            : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                         }`}
                       >
                         {OPTION_LETTERS[idx]}) {opt}
@@ -1112,14 +1233,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleSaveTeacher}
-            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
+            className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 h-fit"
           >
-            <h2 className="font-display text-lg font-bold text-slate-900">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
               {editingTeacherId ? 'تعديل بيانات المدرس' : 'إضافة مدرس جديد'}
             </h2>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 اسم المدرس
               </label>
               <input
@@ -1127,18 +1248,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={teacherName}
                 onChange={(e) => setTeacherName(e.target.value)}
                 placeholder="مثال: الأستاذ أحمد محمد"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+                className={inputClass}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 الاختصاص (المادة التعليمية)
               </label>
               <select
                 value={teacherSubject}
                 onChange={(e) => setTeacherSubject(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+                className={inputClass}
               >
                 {dbState.subjects.map((s) => (
                   <option key={s} value={s}>
@@ -1149,7 +1270,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 المرحلة المخصصة
               </label>
               <select
@@ -1159,7 +1280,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     e.target.value as GradeLevel | 'جميع المراحل'
                   )
                 }
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+                className={inputClass}
               >
                 {GRADE_LEVELS.map((g) => (
                   <option key={g} value={g}>
@@ -1171,7 +1292,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 رمز مرور دخول المدرس
               </label>
               <input
@@ -1180,14 +1301,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={teacherPasscode}
                 onChange={(e) => setTeacherPasscode(e.target.value)}
                 placeholder="مثال: PHY101"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left font-mono text-sm focus:border-emerald-700 focus:outline-none"
+                className={`${inputClass} text-left font-mono`}
               />
             </div>
 
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="submit"
-                className="flex-1 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                className="flex-1 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
               >
                 {editingTeacherId ? 'حفظ التعديلات' : 'إضافة المدرس'}
               </button>
@@ -1199,7 +1320,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setTeacherName('');
                     setTeacherPasscode('');
                   }}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -1207,19 +1328,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </form>
 
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-            <h2 className="font-display text-lg font-bold text-slate-900">
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
               قائمة المدرسين المسجلين
             </h2>
             {teachersList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                 لا يوجد مدرسون مسجلون حالياً.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-right text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                       <th className="py-3 px-2 font-semibold">الاسم</th>
                       <th className="py-3 px-2 font-semibold">الاختصاص</th>
                       <th className="py-3 px-2 font-semibold">المرحلة</th>
@@ -1227,17 +1348,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <th className="py-3 px-2 font-semibold">إجراءات</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {teachersList.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-50/80">
-                        <td className="py-3 px-2 font-semibold text-slate-900">
+                      <tr key={t.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                        <td className="py-3 px-2 font-semibold text-slate-900 dark:text-slate-100">
                           {t.name}
                         </td>
-                        <td className="py-3 px-2 text-slate-700">
+                        <td className="py-3 px-2 text-slate-700 dark:text-slate-300">
                           {t.subject}
                         </td>
-                        <td className="py-3 px-2 text-slate-600">{t.grade}</td>
-                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800">
+                        <td className="py-3 px-2 text-slate-600 dark:text-slate-400">
+                          {t.grade}
+                        </td>
+                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800 dark:text-emerald-400">
                           {t.passcode}
                         </td>
                         <td className="py-3 px-2">
@@ -1251,7 +1374,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 setTeacherGrade(t.grade);
                                 setTeacherPasscode(t.passcode);
                               }}
-                              className="rounded p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              className="rounded p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               <Edit3 className="h-4 w-4" />
                             </button>
@@ -1262,7 +1385,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   notify('تم حذف المدرس.')
                                 )
                               }
-                              className="rounded p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              className="rounded p-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1283,16 +1406,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <form
             onSubmit={handleSaveTeam}
-            className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
+            className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 h-fit"
           >
-            <h2 className="font-display text-lg font-bold text-slate-900">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
               {editingTeamId
                 ? 'تعديل المجموعة المتنافسة'
                 : 'إضافة مجموعة متسابقين جديدة'}
             </h2>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 اسم المجموعة
               </label>
               <input
@@ -1300,18 +1423,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={teamName}
                 onChange={(e) => setTeamName(e.target.value)}
                 placeholder="مثال: فريق الأوائل (الأول أ)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+                className={inputClass}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 المرحلة الدراسية
               </label>
               <select
                 value={teamGrade}
                 onChange={(e) => setTeamGrade(e.target.value as GradeLevel)}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-emerald-700 focus:outline-none"
+                className={inputClass}
               >
                 {GRADE_LEVELS.map((g) => (
                   <option key={g} value={g}>
@@ -1322,7 +1445,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 رمز مرور المجموعة (قابل للتغيير في أي وقت)
               </label>
               <input
@@ -1331,12 +1454,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 value={teamPasscode}
                 onChange={(e) => setTeamPasscode(e.target.value)}
                 placeholder="مثال: T100"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-left font-mono text-sm focus:border-emerald-700 focus:outline-none"
+                className={`${inputClass} text-left font-mono`}
               />
             </div>
 
             <div>
-              <label className="block text-sm font-semibold text-slate-800 mb-1">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1">
                 النقاط المحفوظة
               </label>
               <input
@@ -1344,14 +1467,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 min={0}
                 value={teamPoints}
                 onChange={(e) => setTeamPoints(Number(e.target.value))}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm tabular-nums focus:border-emerald-700 focus:outline-none"
+                className={`${inputClass} font-mono tabular-nums`}
               />
             </div>
 
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="submit"
-                className="flex-1 rounded-xl bg-emerald-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                className="flex-1 rounded-xl bg-emerald-800 dark:bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
               >
                 {editingTeamId ? 'حفظ التعديل' : 'إضافة المجموعة'}
               </button>
@@ -1364,7 +1487,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     setTeamPasscode('');
                     setTeamPoints(0);
                   }}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                  className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
                   إلغاء
                 </button>
@@ -1372,26 +1495,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
           </form>
 
-          <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                 الفرق المسجلة ونقاطها المحفوظة
               </h2>
-              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                <Award className="h-4 w-4 text-amber-600" />
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                <Award className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                 <span>محفوظة تلقائياً في السحابة</span>
               </span>
             </div>
 
             {teamsList.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                 لا توجد مجموعات متنافسة مسجلة حالياً.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-right text-sm">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500">
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                       <th className="py-3 px-2 font-semibold">اسم المجموعة</th>
                       <th className="py-3 px-2 font-semibold">المرحلة</th>
                       <th className="py-3 px-2 font-semibold">رمز المرور</th>
@@ -1400,22 +1523,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <th className="py-3 px-2 font-semibold">إجراءات</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {teamsList.map((team) => (
-                      <tr key={team.id} className="hover:bg-slate-50/80">
-                        <td className="py-3 px-2 font-semibold text-slate-900">
+                      <tr key={team.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50">
+                        <td className="py-3 px-2 font-semibold text-slate-900 dark:text-slate-100">
                           {team.name}
                         </td>
-                        <td className="py-3 px-2 text-slate-600">
+                        <td className="py-3 px-2 text-slate-600 dark:text-slate-300">
                           {team.grade}
                         </td>
-                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800">
+                        <td className="py-3 px-2 font-mono text-xs font-bold text-emerald-800 dark:text-emerald-400">
                           {team.passcode}
                         </td>
-                        <td className="py-3 px-2 font-mono font-bold text-slate-900 tabular-nums">
+                        <td className="py-3 px-2 font-mono font-bold text-slate-900 dark:text-white tabular-nums">
                           {team.points}
                         </td>
-                        <td className="py-3 px-2 text-xs text-slate-600 tabular-nums">
+                        <td className="py-3 px-2 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
                           {team.wins} / {team.draws}
                         </td>
                         <td className="py-3 px-2">
@@ -1429,7 +1552,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 setTeamGrade(team.grade);
                                 setTeamPoints(team.points);
                               }}
-                              className="rounded p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              className="rounded p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                             >
                               <Edit3 className="h-4 w-4" />
                             </button>
@@ -1440,7 +1563,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   notify('تم حذف المجموعة.')
                                 )
                               }
-                              className="rounded p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              className="rounded p-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1459,22 +1582,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       {/* EDIT QUESTION MODAL */}
       {editingQuestion && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSaveEditedQuestion}
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-display text-lg font-bold text-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                 تعديل السؤال وإعادة اعتماده
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingQuestion(null)}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="rounded p-1 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1482,7 +1605,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   المرحلة
                 </label>
                 <select
@@ -1493,7 +1616,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       grade: e.target.value as GradeLevel,
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className={inputClass}
                 >
                   {GRADE_LEVELS.map((g) => (
                     <option key={g} value={g}>
@@ -1503,7 +1626,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   الحالة
                 </label>
                 <select
@@ -1514,7 +1637,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       status: e.target.value as QuestionItem['status'],
                     })
                   }
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className={inputClass}
                 >
                   <option value="approved">معتمد</option>
                   <option value="submitted">قيد المراجعة</option>
@@ -1524,7 +1647,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 نص السؤال
               </label>
               <textarea
@@ -1536,12 +1659,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     text: e.target.value,
                   })
                 }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className={inputClass}
               />
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 الاختيارات الأربعة (حدد الإجابة الصحيحة)
               </label>
               {editingQuestion.options.map((opt, idx) => (
@@ -1574,7 +1697,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         options: nextOpts,
                       });
                     }}
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    className={inputClass}
                   />
                 </div>
               ))}
@@ -1584,13 +1707,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingQuestion(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 cursor-pointer"
+                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-emerald-800 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-900 cursor-pointer"
+                className="rounded-xl bg-emerald-800 dark:bg-emerald-600 px-5 py-2 text-sm font-bold text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer"
               >
                 حفظ التغييرات
               </button>

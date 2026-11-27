@@ -65,6 +65,11 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    const isDark = dbState.settings?.themeMode === 'dark';
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [dbState.settings?.themeMode]);
+
   const handleLoginSuccess = (nextSession: UserSession) => {
     setSession(nextSession);
     try {
@@ -98,7 +103,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200">
       <TopBar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -112,7 +117,7 @@ export default function App() {
         <div className="mx-auto max-w-7xl w-full px-4 pt-4 sm:px-6">
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+            className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm font-semibold text-rose-800 dark:text-rose-200"
           >
             {dbError}
           </div>
@@ -122,8 +127,8 @@ export default function App() {
       <main className="flex-1">
         {loading ? (
           <div className="mx-auto max-w-7xl px-4 py-16 text-center">
-            <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-emerald-800 border-t-transparent" />
-            <p className="mt-3 text-sm font-semibold text-slate-600">
+            <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-emerald-700 border-t-transparent" />
+            <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-300">
               جاري الاتصال بساحة المسابقات المباشرة...
             </p>
           </div>
@@ -161,7 +166,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white py-4 px-4 sm:px-6 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-4 px-4 sm:px-6 text-center text-xs text-slate-500 dark:text-slate-400">
         بطولة متوسطة الحمزة للبنين للمسابقات التعليمية · منصة المسابقات المدرسية المباشرة
       </footer>
 

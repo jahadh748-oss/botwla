@@ -9,6 +9,7 @@ import {
 import { rtdb } from '../config/firebase';
 import {
   AppDatabaseState,
+  AppSettings,
   BoardCell,
   DEFAULT_SUBJECTS,
   GradeLevel,
@@ -78,6 +79,10 @@ export function createEmptyDatabaseState(): AppDatabaseState {
     subjects: [...DEFAULT_SUBJECTS],
     liveGame: createDefaultLiveGame(DEFAULT_SUBJECTS),
     matchHistory: {},
+    settings: {
+      themeMode: 'light',
+      questionDisplayMode: 'focus',
+    },
   };
 }
 
@@ -138,6 +143,12 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     };
   }
 
+  const settings: AppSettings = {
+    themeMode: raw.settings?.themeMode === 'dark' ? 'dark' : 'light',
+    questionDisplayMode:
+      raw.settings?.questionDisplayMode === 'split' ? 'split' : 'focus',
+  };
+
   return {
     teachers: raw.teachers || {},
     teams: raw.teams || {},
@@ -146,6 +157,7 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     subjects,
     liveGame,
     matchHistory: raw.matchHistory || {},
+    settings,
   };
 }
 
@@ -293,6 +305,19 @@ export async function approveAllSubmittedQuestions(
   for (const q of questions) {
     updates[`${ROOT_PATH}/questions/${q.id}/status`] = 'approved';
     updates[`${ROOT_PATH}/questions/${q.id}/updatedAt`] = now;
+  }
+  await update(ref(rtdb), updates);
+}
+
+// ---------- Global Admin Display Settings ----------
+export async function updateAppSettings(
+  partial: Partial<AppSettings>
+): Promise<void> {
+  const updates: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(partial)) {
+    if (v !== undefined) {
+      updates[`${ROOT_PATH}/settings/${k}`] = v;
+    }
   }
   await update(ref(rtdb), updates);
 }

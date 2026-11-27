@@ -59,7 +59,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
   if (!teacher) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 text-center">
-        <p className="text-base font-semibold text-rose-700">
+        <p className="text-base font-semibold text-rose-700 dark:text-rose-300">
           لم يتم العثور على ملف المدرس. يرجى مراجعة مدير المدرسة.
         </p>
       </div>
@@ -75,7 +75,6 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     )
     .sort((a, b) => a.createdAt - b.createdAt);
 
-  // Questions ready to be sent (draft or rejected/returned for revision)
   const readyToSendQuestions = allTeacherQuestions.filter(
     (q) => q.status === 'draft' || q.status === 'rejected'
   );
@@ -128,13 +127,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       level: selectedLevel,
       teacherId: teacher.id,
       teacherName: teacher.name,
-      // If editing an already submitted/approved question, mark as draft/updated so teacher can resend
       status:
         existing && existing.status === 'submitted'
           ? 'submitted'
-          : existing && existing.status === 'approved'
-            ? 'draft'
-            : 'draft',
+          : 'draft',
       createdAt: existing?.createdAt || Date.now(),
       updatedAt: Date.now(),
     };
@@ -182,22 +178,22 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
   return (
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
       {/* Teacher Header */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-emerald-800">
+          <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-400">
             بوابة المدرس · اختصاص: {teacher.subject}
           </p>
-          <h1 className="mt-1 font-display text-2xl font-extrabold text-slate-900">
+          <h1 className="mt-1 font-display text-2xl font-extrabold text-slate-900 dark:text-slate-50">
             أهلاً بك: {teacher.name}
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
             أضف 10 أسئلة على الأقل بأربع اختيارات وتحديد الإجابة الصحيحة لكل مرحلة لإرسالها إلى مدير المدرسة.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
               المرحلة الدراسية (معزولة)
             </label>
             <select
@@ -206,7 +202,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 setSelectedGrade(e.target.value as GradeLevel);
                 setEditingId(null);
               }}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-emerald-700 focus:outline-none"
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-900 dark:text-slate-100 focus:border-emerald-700 focus:outline-none"
             >
               {teacher.grade === 'جميع المراحل' ? (
                 GRADE_LEVELS.map((g) => (
@@ -228,10 +224,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-500 mb-1">
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
               جولة المسابقة
             </label>
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-800">
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
               المستوى الأول: تقاطع المعلومات (X . O)
             </div>
           </div>
@@ -239,14 +235,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 px-4 py-3 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
           {notice}
         </div>
       )}
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800"
+          className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 px-4 py-3 text-sm font-semibold text-rose-800 dark:text-rose-200"
         >
           {error}
         </div>
@@ -256,19 +252,19 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
         {/* Left: Add/Edit Question Form */}
         <form
           onSubmit={handleSaveDraft}
-          className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4 h-fit"
+          className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 h-fit"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <h2 className="font-display text-lg font-bold text-slate-900">
+          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
               {editingId ? 'تعديل السؤال' : 'إضافة سؤال جديد'}
             </h2>
-            <span className="text-xs font-semibold text-slate-500">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {teacher.subject} · {selectedGrade}
             </span>
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+            <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
               نص السؤال
             </label>
             <textarea
@@ -276,12 +272,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
               value={questionText}
               onChange={(e) => setQuestionText(e.target.value)}
               placeholder="اكتب السؤال بوضوح..."
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
             />
           </div>
 
           <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-slate-800">
+            <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
               الاختيارات الأربعة (انقر الدائرة لتحديد الإجابة الصحيحة)
             </label>
             {options.map((opt, idx) => (
@@ -289,8 +285,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 key={idx}
                 className={`flex items-center gap-2.5 rounded-xl border p-2 transition-colors ${
                   correctIndex === idx
-                    ? 'border-emerald-500 bg-emerald-50/60'
-                    : 'border-slate-200 bg-white'
+                    ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
                 }`}
               >
                 <input
@@ -301,7 +297,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                   aria-label={`تحديد الاختيار ${OPTION_LETTERS[idx]} كإجابة صحيحة`}
                   className="h-4 w-4 text-emerald-700 cursor-pointer"
                 />
-                <span className="font-display text-xs font-bold text-slate-600 w-5 text-center">
+                <span className="font-display text-xs font-bold text-slate-600 dark:text-slate-300 w-5 text-center">
                   {OPTION_LETTERS[idx]}
                 </span>
                 <input
@@ -318,7 +314,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                     setOptions(next);
                   }}
                   placeholder={`أدخل الاختيار (${OPTION_LETTERS[idx]})`}
-                  className="flex-1 bg-transparent py-1 text-sm text-slate-900 focus:outline-none"
+                  className="flex-1 bg-transparent py-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
                 />
               </div>
             ))}
@@ -327,7 +323,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
           <div className="flex items-center gap-2 pt-2">
             <button
               type="submit"
-              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 cursor-pointer"
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 dark:hover:bg-emerald-600 cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>{editingId ? 'حفظ التعديل' : 'إضافة إلى القائمة'}</span>
@@ -342,7 +338,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                   setOptions(['', '', '', '']);
                   setCorrectIndex(0);
                 }}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                className="rounded-xl border border-slate-300 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
               >
                 إلغاء
               </button>
@@ -352,13 +348,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
 
         {/* Right: Draft List + 10-Question Progress + Submit to Admin */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                   مسودة أسئلة المستوى الأول ({selectedGrade})
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
                   تم إعداد {validDraftCount} من {REQUIRED_QUESTIONS_FOR_LEVEL_1}{' '}
                   أسئلة مطلوبة قبل الإرسال
                 </p>
@@ -370,21 +366,19 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 onClick={handleSendToAdmin}
                 className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold transition-colors whitespace-nowrap ${
                   canSubmitBatch
-                    ? 'bg-emerald-800 text-white hover:bg-emerald-900 cursor-pointer'
-                    : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                    ? 'bg-emerald-800 dark:bg-emerald-600 text-white hover:bg-emerald-900 dark:hover:bg-emerald-500 cursor-pointer'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed'
                 }`}
               >
                 <Send className="h-4 w-4" />
                 <span>
-                  {sending
-                    ? 'جاري الإرسال...'
-                    : 'إرسال إلى مدير المدرسة'}
+                  {sending ? 'جاري الإرسال...' : 'إرسال إلى مدير المدرسة'}
                 </span>
               </button>
             </div>
 
             {/* Progress bar */}
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
               <div
                 className={`h-full transition-all duration-300 ${
                   canSubmitBatch ? 'bg-emerald-700' : 'bg-amber-500'
@@ -399,7 +393,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             </div>
 
             {!canSubmitBatch && (
-              <div className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+              <div className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-xl px-3.5 py-2.5">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>
                   يتبقى{' '}
@@ -412,7 +406,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             )}
 
             {readyToSendQuestions.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500 dark:text-slate-400">
                 لا توجد أسئلة في مسودة هذه المرحلة حالياً. استخدم النموذج لإضافة الأسئلة.
               </div>
             ) : (
@@ -420,13 +414,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 {readyToSendQuestions.map((q, idx) => (
                   <div
                     key={q.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2"
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 p-4 space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="text-xs font-bold text-slate-500">
+                      <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
                         سؤال {idx + 1}
                         {q.status === 'rejected' && (
-                          <span className="text-rose-700">
+                          <span className="text-rose-700 dark:text-rose-300">
                             {' '}
                             · مُرجع للتعديل ({q.adminNote || 'راجع الصياغة'})
                           </span>
@@ -446,20 +440,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                             ]);
                             setCorrectIndex(q.correctIndex);
                           }}
-                          className="rounded p-1 text-slate-600 hover:bg-white cursor-pointer"
+                          className="rounded p-1 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 cursor-pointer"
                         >
                           <Edit3 className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => deleteQuestion(q.id)}
-                          className="rounded p-1 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          className="rounded p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
-                    <p className="font-display text-sm font-bold text-slate-900">
+                    <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                       {q.text}
                     </p>
                     <div className="grid grid-cols-2 gap-1.5 text-xs">
@@ -468,8 +462,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                           key={oIdx}
                           className={`rounded-lg px-2.5 py-1.5 border ${
                             q.correctIndex === oIdx
-                              ? 'border-emerald-300 bg-emerald-50 font-bold text-emerald-900'
-                              : 'border-slate-200 bg-white text-slate-700'
+                              ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
                           }`}
                         >
                           {OPTION_LETTERS[oIdx]}) {opt}
@@ -483,10 +477,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
           </div>
 
           {/* Previously Submitted Batches & Questions */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex items-center gap-2">
-              <BookOpen className="h-5 w-5 text-emerald-800" />
-              <h2 className="font-display text-lg font-bold text-slate-900">
+              <BookOpen className="h-5 w-5 text-emerald-800 dark:text-emerald-400" />
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                 الأسئلة المرسلة والمعتمدة ({submittedOrApprovedQuestions.length})
               </h2>
             </div>
@@ -496,12 +490,12 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 {teacherBatches.map((b) => (
                   <div
                     key={b.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-xs"
                   >
-                    <span className="font-semibold text-slate-800">
+                    <span className="font-semibold text-slate-800 dark:text-slate-100">
                       دفعة {b.grade} ({b.questionIds?.length || 0} سؤال)
                     </span>
-                    <span className="inline-flex items-center gap-1 font-bold text-emerald-800">
+                    <span className="inline-flex items-center gap-1 font-bold text-emerald-800 dark:text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {b.status === 'approved'
                         ? 'معتمدة في بنك المسابقة'
@@ -519,13 +513,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 {submittedOrApprovedQuestions.map((q) => (
                   <div
                     key={q.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 text-sm"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="font-medium text-slate-900 truncate">
+                      <p className="font-medium text-slate-900 dark:text-slate-100 truncate">
                         {q.text}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         {q.status === 'approved'
                           ? 'معتمد في المسابقة'
                           : 'مرسل بانتظار اعتماد المدير'}
@@ -546,7 +540,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                           setCorrectIndex(q.correctIndex);
                         }}
                         title="تعديل وإعادة إرسال"
-                        className="rounded p-1.5 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                        className="rounded p-1.5 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -554,7 +548,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                         type="button"
                         onClick={() => deleteQuestion(q.id)}
                         title="حذف"
-                        className="rounded p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        className="rounded p-1.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

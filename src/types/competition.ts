@@ -138,6 +138,14 @@ export interface LiveGameState {
   updatedAt: number;
 }
 
+export type ThemeMode = 'light' | 'dark';
+export type QuestionDisplayMode = 'focus' | 'split';
+
+export interface AppSettings {
+  themeMode: ThemeMode;
+  questionDisplayMode: QuestionDisplayMode;
+}
+
 export interface AppDatabaseState {
   teachers: Record<string, Teacher>;
   teams: Record<string, Team>;
@@ -146,6 +154,7 @@ export interface AppDatabaseState {
   subjects: string[];
   liveGame: LiveGameState;
   matchHistory: Record<string, MatchHistoryEntry>;
+  settings: AppSettings;
 }
 
 export type UserSession =
