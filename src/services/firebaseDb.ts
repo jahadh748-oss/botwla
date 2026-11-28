@@ -15,6 +15,7 @@ import {
   GradeLevel,
   Level2QuestionView,
   Level2State,
+  Level3State,
   LiveGameState,
   MatchHistoryEntry,
   QuestionItem,
@@ -25,6 +26,7 @@ import {
 import {
   checkBoardOutcome,
   pickNonRepeatingLevel2Question,
+  pickNonRepeatingLevel3Question,
   pickNonRepeatingQuestion,
 } from '../utils/gameLogic';
 
@@ -101,6 +103,29 @@ export function createDefaultLevel2State(): Level2State {
   };
 }
 
+export function createDefaultLevel3State(): Level3State {
+  return {
+    status: 'idle',
+    grade: 'الأول متوسط',
+    durationSeconds: 30,
+    stepPoints: [5, 10, 15, 20, 25],
+    teamXId: null,
+    teamOId: null,
+    currentTurnSymbol: 'X',
+    stepX: 0,
+    stepO: 0,
+    scoreX: 0,
+    scoreO: 0,
+    questionStartedAt: null,
+    answerRevealed: false,
+    currentQuestion: null,
+    usedQuestionIds: [],
+    reachedTopBy: null,
+    lastActionFeedback: null,
+    updatedAt: Date.now(),
+  };
+}
+
 export function createEmptyDatabaseState(): AppDatabaseState {
   return {
     teachers: {},
@@ -111,6 +136,7 @@ export function createEmptyDatabaseState(): AppDatabaseState {
     activeCompetitionLevel: 1,
     liveGame: createDefaultLiveGame(DEFAULT_SUBJECTS),
     level2: createDefaultLevel2State(),
+    level3: createDefaultLevel3State(),
     matchHistory: {},
     settings: {
       themeMode: 'light',
@@ -203,11 +229,53 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     updatedAt: rawL2?.updatedAt || Date.now(),
   };
 
+  const rawL3 = raw.level3;
+  const rawSteps = Array.isArray(rawL3?.stepPoints) ? rawL3.stepPoints : [];
+  const stepPoints: [number, number, number, number, number] = [
+    Number(rawSteps[0]) > 0 ? Number(rawSteps[0]) : 5,
+    Number(rawSteps[1]) > 0 ? Number(rawSteps[1]) : 10,
+    Number(rawSteps[2]) > 0 ? Number(rawSteps[2]) : 15,
+    Number(rawSteps[3]) > 0 ? Number(rawSteps[3]) : 20,
+    Number(rawSteps[4]) > 0 ? Number(rawSteps[4]) : 25,
+  ];
+  const level3: Level3State = {
+    status: rawL3?.status || 'idle',
+    grade: rawL3?.grade || level2.grade || liveGame.grade || 'الأول متوسط',
+    durationSeconds: rawL3?.durationSeconds || 30,
+    stepPoints,
+    teamXId: rawL3?.teamXId ?? level2.teamXId ?? liveGame.teamXId ?? null,
+    teamOId: rawL3?.teamOId ?? level2.teamOId ?? liveGame.teamOId ?? null,
+    currentTurnSymbol: rawL3?.currentTurnSymbol === 'O' ? 'O' : 'X',
+    stepX: typeof rawL3?.stepX === 'number' ? rawL3.stepX : 0,
+    stepO: typeof rawL3?.stepO === 'number' ? rawL3.stepO : 0,
+    scoreX: rawL3?.scoreX || 0,
+    scoreO: rawL3?.scoreO || 0,
+    questionStartedAt: rawL3?.questionStartedAt || null,
+    answerRevealed: Boolean(rawL3?.answerRevealed),
+    currentQuestion: rawL3?.currentQuestion || null,
+    usedQuestionIds: Array.isArray(rawL3?.usedQuestionIds)
+      ? rawL3.usedQuestionIds
+      : [],
+    reachedTopBy:
+      rawL3?.reachedTopBy === 'X' || rawL3?.reachedTopBy === 'O'
+        ? rawL3.reachedTopBy
+        : null,
+    lastActionFeedback: rawL3?.lastActionFeedback || null,
+    updatedAt: rawL3?.updatedAt || Date.now(),
+  };
+
   const settings: AppSettings = {
     themeMode: raw.settings?.themeMode === 'dark' ? 'dark' : 'light',
     questionDisplayMode:
       raw.settings?.questionDisplayMode === 'split' ? 'split' : 'focus',
   };
+
+  const activeCompetitionLevel: 1 | 2 | 3 =
+    raw.activeCompetitionLevel === 3
+      ? 3
+      : raw.activeCompetitionLevel === 2
+        ? 2
+        : 1;
 
   return {
     teachers: raw.teachers || {},
@@ -215,9 +283,10 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     questions: normalizedQuestions,
     batches: raw.batches || {},
     subjects,
-    activeCompetitionLevel: raw.activeCompetitionLevel === 2 ? 2 : 1,
+    activeCompetitionLevel,
     liveGame,
     level2,
+    level3,
     matchHistory: raw.matchHistory || {},
     settings,
   };
@@ -286,6 +355,12 @@ export async function resetAllContestantScores(
     [`${ROOT_PATH}/level2/wrongCountO`]: 0,
     [`${ROOT_PATH}/level2/wrongCountX`]: 0,
     [`${ROOT_PATH}/level2/updatedAt`]: now,
+    [`${ROOT_PATH}/level3/scoreX`]: 0,
+    [`${ROOT_PATH}/level3/scoreO`]: 0,
+    [`${ROOT_PATH}/level3/stepX`]: 0,
+    [`${ROOT_PATH}/level3/stepO`]: 0,
+    [`${ROOT_PATH}/level3/reachedTopBy`]: null,
+    [`${ROOT_PATH}/level3/updatedAt`]: now,
     [`${ROOT_PATH}/liveGame/updatedAt`]: now,
     [`${ROOT_PATH}/matchHistory`]: null,
   };
@@ -476,7 +551,9 @@ export async function resetMatchToIdle(
 }
 
 // ---------- Level 2 (Speed Round) Operations ----------
-export async function setActiveCompetitionLevel(level: 1 | 2): Promise<void> {
+export async function setActiveCompetitionLevel(
+  level: 1 | 2 | 3
+): Promise<void> {
   await set(ref(rtdb, `${ROOT_PATH}/activeCompetitionLevel`), level);
 }
 
@@ -856,6 +933,312 @@ export async function resetLevel2ToIdle(current: Level2State): Promise<void> {
       correctCountX: 0,
       wrongCountO: 0,
       wrongCountX: 0,
+      lastActionFeedback: null,
+      updatedAt: Date.now(),
+    })
+  );
+  await set(ref(rtdb, `${ROOT_PATH}/activeCompetitionLevel`), 1);
+}
+
+// ---------- Level 3 (5-Rung Ladder) Operations ----------
+export async function updateLevel3Config(
+  partial: Partial<Level3State>
+): Promise<void> {
+  const updates: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(partial)) {
+    if (v !== undefined) {
+      updates[`${ROOT_PATH}/level3/${k}`] = stripUndefined(v);
+    }
+  }
+  updates[`${ROOT_PATH}/level3/updatedAt`] = Date.now();
+  await update(ref(rtdb), updates);
+}
+
+export async function startLevel3Match(
+  state: AppDatabaseState
+): Promise<{ ok: boolean; error?: string }> {
+  const grade = state.level3.grade || state.level2.grade || state.liveGame.grade;
+  const teamXId =
+    state.level3.teamXId || state.level2.teamXId || state.liveGame.teamXId;
+  const teamOId =
+    state.level3.teamOId || state.level2.teamOId || state.liveGame.teamOId;
+
+  if (!teamXId || !teamOId) {
+    return {
+      ok: false,
+      error: 'يرجى تحديد الفريقين المتنافسين قبل تشغيل المستوى الثالث.',
+    };
+  }
+  if (teamXId === teamOId) {
+    return { ok: false, error: 'يجب اختيار فريقين مختلفين للتنافس.' };
+  }
+
+  const { question, updatedUsedIds } = pickNonRepeatingLevel3Question(
+    state.questions,
+    grade,
+    state.level3.usedQuestionIds || []
+  );
+
+  if (!question) {
+    return {
+      ok: false,
+      error: `لا توجد أسئلة معتمدة للمستوى الثالث (السلم) في مرحلة (${grade}). يرجى اعتماد أسئلة من بوابة المدير أو تعبئة البيانات التأسيسية.`,
+    };
+  }
+
+  const now = Date.now();
+  const nextLevel3: Level3State = {
+    ...state.level3,
+    status: 'playing',
+    grade,
+    teamXId,
+    teamOId,
+    // Team 1 (X) starts Level 3!
+    currentTurnSymbol: 'X',
+    stepX: 0,
+    stepO: 0,
+    scoreX: 0,
+    scoreO: 0,
+    questionStartedAt: now,
+    answerRevealed: false,
+    currentQuestion: toLevel2QuestionView(question),
+    usedQuestionIds: updatedUsedIds,
+    reachedTopBy: null,
+    lastActionFeedback: null,
+    updatedAt: now,
+  };
+
+  await update(ref(rtdb), {
+    [`${ROOT_PATH}/activeCompetitionLevel`]: 3,
+    [`${ROOT_PATH}/level3`]: stripUndefined(nextLevel3),
+  });
+
+  return { ok: true };
+}
+
+export async function level3AdminRevealAnswer(): Promise<void> {
+  const now = Date.now();
+  await update(ref(rtdb), {
+    [`${ROOT_PATH}/level3/answerRevealed`]: true,
+    [`${ROOT_PATH}/level3/lastActionFeedback`]: {
+      type: 'reveal',
+      message: 'تم إظهار الإجابة الصحيحة للجميع.',
+      timestamp: now,
+    },
+    [`${ROOT_PATH}/level3/updatedAt`]: now,
+  });
+}
+
+export async function level3AdminJudge(
+  state: AppDatabaseState,
+  isCorrect: boolean
+): Promise<void> {
+  const { level3, questions, teams } = state;
+  if (level3.status !== 'playing') return;
+
+  const symbol = level3.currentTurnSymbol;
+  const currentStep = symbol === 'X' ? level3.stepX : level3.stepO;
+  const targetIdx = Math.min(4, Math.max(0, currentStep));
+  const stepValue = level3.stepPoints[targetIdx] ?? (targetIdx + 1) * 5;
+  const activeTeamId = symbol === 'X' ? level3.teamXId : level3.teamOId;
+  const activeTeam = activeTeamId ? teams[activeTeamId] : null;
+  const nextTurn: 'X' | 'O' = symbol === 'X' ? 'O' : 'X';
+  const now = Date.now();
+
+  if (isCorrect) {
+    const nextStep = Math.min(5, currentStep + 1);
+    const nextScoreX =
+      symbol === 'X' ? (level3.scoreX || 0) + stepValue : level3.scoreX || 0;
+    const nextScoreO =
+      symbol === 'O' ? (level3.scoreO || 0) + stepValue : level3.scoreO || 0;
+
+    const updates: Record<string, unknown> = {
+      [`${ROOT_PATH}/level3/answerRevealed`]: false,
+      [`${ROOT_PATH}/level3/updatedAt`]: now,
+    };
+
+    if (symbol === 'X') {
+      updates[`${ROOT_PATH}/level3/stepX`] = nextStep;
+      updates[`${ROOT_PATH}/level3/scoreX`] = nextScoreX;
+    } else {
+      updates[`${ROOT_PATH}/level3/stepO`] = nextStep;
+      updates[`${ROOT_PATH}/level3/scoreO`] = nextScoreO;
+    }
+
+    if (activeTeam) {
+      updates[`${ROOT_PATH}/teams/${activeTeam.id}/points`] =
+        (activeTeam.points || 0) + stepValue;
+    }
+
+    if (nextStep >= 5) {
+      // Reached top rung -> competition ends immediately!
+      updates[`${ROOT_PATH}/level3/status`] = 'finished';
+      updates[`${ROOT_PATH}/level3/reachedTopBy`] = symbol;
+      updates[`${ROOT_PATH}/level3/currentQuestion`] = null;
+      updates[`${ROOT_PATH}/level3/questionStartedAt`] = null;
+      updates[`${ROOT_PATH}/level3/lastActionFeedback`] = {
+        type: 'correct',
+        message: `إجابة صحيحة! صعد فريق (${activeTeam?.name || symbol}) إلى الدرجة الخامسة (+${stepValue} نقطة) وتُختتم المسابقة الآن!`,
+        timestamp: now,
+      };
+
+      const teamX = level3.teamXId ? teams[level3.teamXId] : null;
+      const teamO = level3.teamOId ? teams[level3.teamOId] : null;
+      if (teamX && teamO) {
+        const finalTotalX =
+          (teamX.points || 0) + (symbol === 'X' ? stepValue : 0);
+        const finalTotalO =
+          (teamO.points || 0) + (symbol === 'O' ? stepValue : 0);
+        const overallWinner: 'X' | 'O' | 'DRAW' =
+          finalTotalX > finalTotalO
+            ? 'X'
+            : finalTotalO > finalTotalX
+              ? 'O'
+              : 'DRAW';
+
+        const entryId = generateId('match_l3');
+        const entry: MatchHistoryEntry = {
+          id: entryId,
+          date: now,
+          grade: level3.grade,
+          level: 3,
+          teamXId: teamX.id,
+          teamXName: teamX.name,
+          teamOId: teamO.id,
+          teamOName: teamO.name,
+          winner: overallWinner,
+          pointsAwardedX: nextScoreX,
+          pointsAwardedO: nextScoreO,
+        };
+        updates[`${ROOT_PATH}/matchHistory/${entryId}`] = entry;
+        updates[`${ROOT_PATH}/teams/${teamX.id}/matchesPlayed`] =
+          (teamX.matchesPlayed || 0) + 1;
+        updates[`${ROOT_PATH}/teams/${teamO.id}/matchesPlayed`] =
+          (teamO.matchesPlayed || 0) + 1;
+        if (overallWinner === 'X') {
+          updates[`${ROOT_PATH}/teams/${teamX.id}/wins`] = (teamX.wins || 0) + 1;
+        } else if (overallWinner === 'O') {
+          updates[`${ROOT_PATH}/teams/${teamO.id}/wins`] = (teamO.wins || 0) + 1;
+        } else {
+          updates[`${ROOT_PATH}/teams/${teamX.id}/draws`] =
+            (teamX.draws || 0) + 1;
+          updates[`${ROOT_PATH}/teams/${teamO.id}/draws`] =
+            (teamO.draws || 0) + 1;
+        }
+      }
+    } else {
+      const { question, updatedUsedIds } = pickNonRepeatingLevel3Question(
+        questions,
+        level3.grade,
+        level3.usedQuestionIds || []
+      );
+      updates[`${ROOT_PATH}/level3/currentTurnSymbol`] = nextTurn;
+      updates[`${ROOT_PATH}/level3/questionStartedAt`] = now;
+      updates[`${ROOT_PATH}/level3/usedQuestionIds`] = updatedUsedIds;
+      updates[`${ROOT_PATH}/level3/currentQuestion`] = question
+        ? toLevel2QuestionView(question)
+        : null;
+      updates[`${ROOT_PATH}/level3/lastActionFeedback`] = {
+        type: 'correct',
+        message: `أحسنت! أُضيف +${stepValue} نقطة لفريق (${activeTeam?.name || symbol}) وصعد إلى الدرجة ${nextStep}، ينتقل الدور للفريق المنافس.`,
+        timestamp: now,
+      };
+    }
+
+    await update(ref(rtdb), stripUndefined(updates));
+    return;
+  }
+
+  // Wrong answer -> stays on currentStep, 0 points, passes turn & draws next question
+  const { question, updatedUsedIds } = pickNonRepeatingLevel3Question(
+    questions,
+    level3.grade,
+    level3.usedQuestionIds || []
+  );
+
+  await update(
+    ref(rtdb),
+    stripUndefined({
+      [`${ROOT_PATH}/level3/currentTurnSymbol`]: nextTurn,
+      [`${ROOT_PATH}/level3/questionStartedAt`]: now,
+      [`${ROOT_PATH}/level3/answerRevealed`]: false,
+      [`${ROOT_PATH}/level3/usedQuestionIds`]: updatedUsedIds,
+      [`${ROOT_PATH}/level3/currentQuestion`]: question
+        ? toLevel2QuestionView(question)
+        : null,
+      [`${ROOT_PATH}/level3/lastActionFeedback`]: {
+        type: 'wrong',
+        message: `إجابة خاطئة — يبقى فريق (${activeTeam?.name || symbol}) في الدرجة ${currentStep} وينتقل الدور.`,
+        timestamp: now,
+      },
+      [`${ROOT_PATH}/level3/updatedAt`]: now,
+    })
+  );
+}
+
+export async function triggerLevel3QuestionTimeout(
+  state: AppDatabaseState,
+  questionId: string,
+  questionStartedAt: number
+): Promise<void> {
+  const l3Ref = ref(rtdb, `${ROOT_PATH}/level3`);
+  await runTransaction(l3Ref, (current: Level3State | null) => {
+    if (
+      !current ||
+      current.status !== 'playing' ||
+      !current.currentQuestion ||
+      current.currentQuestion.questionId !== questionId ||
+      current.questionStartedAt !== questionStartedAt
+    ) {
+      return current;
+    }
+
+    const symbol = current.currentTurnSymbol;
+    const currentStep = symbol === 'X' ? current.stepX : current.stepO;
+    const activeTeamId = symbol === 'X' ? current.teamXId : current.teamOId;
+    const activeTeamName = activeTeamId
+      ? state.teams[activeTeamId]?.name || symbol
+      : symbol;
+    const nextTurn: 'X' | 'O' = symbol === 'X' ? 'O' : 'X';
+    const { question, updatedUsedIds } = pickNonRepeatingLevel3Question(
+      state.questions,
+      current.grade,
+      current.usedQuestionIds || []
+    );
+    const now = Date.now();
+
+    return {
+      ...current,
+      currentTurnSymbol: nextTurn,
+      questionStartedAt: now,
+      answerRevealed: false,
+      usedQuestionIds: updatedUsedIds,
+      currentQuestion: question ? toLevel2QuestionView(question) : null,
+      lastActionFeedback: {
+        type: 'timeout',
+        message: `انتهى الوقت المحدد! يبقى فريق (${activeTeamName}) في الدرجة ${currentStep} وينتقل الدور إلى الفريق التالي.`,
+        timestamp: now,
+      },
+      updatedAt: now,
+    };
+  });
+}
+
+export async function resetLevel3ToIdle(current: Level3State): Promise<void> {
+  await set(
+    ref(rtdb, `${ROOT_PATH}/level3`),
+    stripUndefined({
+      ...current,
+      status: 'idle',
+      currentTurnSymbol: 'X',
+      stepX: 0,
+      stepO: 0,
+      scoreX: 0,
+      scoreO: 0,
+      questionStartedAt: null,
+      answerRevealed: false,
+      currentQuestion: null,
+      reachedTopBy: null,
       lastActionFeedback: null,
       updatedAt: Date.now(),
     })
@@ -1448,6 +1831,86 @@ export async function seedSchoolStarterData(
     }
   });
 
+  // Starter Level 3 Ladder Round Questions (Short 1-phrase answers)
+  const sampleLevel3: Array<{
+    subject: string;
+    text: string;
+    shortAnswer: string;
+  }> = [
+    {
+      subject: 'الفيزياء',
+      text: 'ما هي سرعة الضوء في الفراغ تقريباً بالكيلومتر في الثانية؟',
+      shortAnswer: '300 ألف كم/ث',
+    },
+    {
+      subject: 'الكيمياء',
+      text: 'ما الغاز الأكثر وفرة في الغلاف الجوي للأرض؟',
+      shortAnswer: 'النيتروجين',
+    },
+    {
+      subject: 'الأحياء',
+      text: 'كم عدد غرف قلب الإنسان؟',
+      shortAnswer: 'أربع غرف',
+    },
+    {
+      subject: 'الرياضيات',
+      text: 'ما هو الجذر التربيعي للعدد 169؟',
+      shortAnswer: '13',
+    },
+    {
+      subject: 'اللغة العربية',
+      text: 'ما ضد كلمة (التواضع)؟',
+      shortAnswer: 'التكبر',
+    },
+    {
+      subject: 'اللغة الإنجليزية',
+      text: 'What is the opposite of the word (Hot)?',
+      shortAnswer: 'Cold',
+    },
+    {
+      subject: 'الاجتماعيات',
+      text: 'ما هو أطول نهر في قارة أفريقيا والعالم؟',
+      shortAnswer: 'نهر النيل',
+    },
+    {
+      subject: 'التربية الإسلامية',
+      text: 'من هو أول الخلفاء الراشدين؟',
+      shortAnswer: 'أبو بكر الصديق',
+    },
+    {
+      subject: 'الحاسوب',
+      text: 'ما اختصار ذاكرة الوصول العشوائي في الحاسوب؟',
+      shortAnswer: 'RAM',
+    },
+    {
+      subject: 'العلوم',
+      text: 'كم عدد كواكب المجموعة الشمسية؟',
+      shortAnswer: '8 كواكب',
+    },
+  ];
+
+  sampleLevel3.forEach((item, idx) => {
+    const qId = `demo_l3_${idx + 1}`;
+    if (!existingState.questions[qId]) {
+      const q: QuestionItem = {
+        id: qId,
+        text: item.text,
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        shortAnswer: item.shortAnswer,
+        subject: item.subject,
+        grade: 'الأول متوسط',
+        level: 3,
+        teacherId: 't_physics_1',
+        teacherName: 'بنك المدرسة التأسيسي',
+        status: 'approved',
+        createdAt: now,
+        updatedAt: now,
+      };
+      updates[`${ROOT_PATH}/questions/${qId}`] = q;
+    }
+  });
+
   if (!existingState.liveGame.teamXId && !existingState.liveGame.teamOId) {
     updates[`${ROOT_PATH}/liveGame/teamXId`] = 'team_suqoor';
     updates[`${ROOT_PATH}/liveGame/teamOId`] = 'team_nujoom';
@@ -1455,6 +1918,10 @@ export async function seedSchoolStarterData(
   if (!existingState.level2.teamXId && !existingState.level2.teamOId) {
     updates[`${ROOT_PATH}/level2/teamXId`] = 'team_suqoor';
     updates[`${ROOT_PATH}/level2/teamOId`] = 'team_nujoom';
+  }
+  if (!existingState.level3.teamXId && !existingState.level3.teamOId) {
+    updates[`${ROOT_PATH}/level3/teamXId`] = 'team_suqoor';
+    updates[`${ROOT_PATH}/level3/teamOId`] = 'team_nujoom';
   }
 
   if (Object.keys(updates).length > 0) {

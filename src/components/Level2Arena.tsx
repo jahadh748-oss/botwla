@@ -17,6 +17,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   Lock,
+  TrendingUp,
 } from 'lucide-react';
 import { AppDatabaseState, UserSession } from '../types/competition';
 import {
@@ -27,6 +28,7 @@ import {
   setActiveCompetitionLevel,
   startLevel2Match,
   startLevel2SecondTurn,
+  startLevel3Match,
   triggerLevel2TurnTimeout,
 } from '../services/firebaseDb';
 import { getApprovedLevel2Questions } from '../utils/gameLogic';
@@ -815,6 +817,35 @@ export const Level2Arena: React.FC<Level2ArenaProps> = ({
 
           {session.role === 'admin' && (
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setActionError('');
+                  setBusy(true);
+                  try {
+                    const nextState: AppDatabaseState = {
+                      ...dbState,
+                      level3: {
+                        ...dbState.level3,
+                        grade: level2.grade,
+                        teamXId: level2.teamXId,
+                        teamOId: level2.teamOId,
+                      },
+                    };
+                    const res = await startLevel3Match(nextState);
+                    if (!res.ok && res.error) setActionError(res.error);
+                  } catch {
+                    setActionError('تعذر تشغيل المستوى الثالث. تحقق من الاتصال.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 px-5 py-2.5 text-sm font-extrabold text-white transition-colors cursor-pointer"
+              >
+                <TrendingUp className="h-4 w-4" />
+                <span>الانتقال وتشغيل المستوى الثالث (سلم الخمس درجات)</span>
+              </button>
               <button
                 type="button"
                 disabled={busy}

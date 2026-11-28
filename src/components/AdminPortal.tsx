@@ -20,6 +20,7 @@ import {
   Columns2,
   Zap,
   AlertTriangle,
+  TrendingUp,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -39,6 +40,7 @@ import {
   generateId,
   resetAllContestantScores,
   resetLevel2ToIdle,
+  resetLevel3ToIdle,
   resetMatchToIdle,
   returnBatchToTeacher,
   saveQuestion,
@@ -48,13 +50,16 @@ import {
   seedSchoolStarterData,
   setActiveCompetitionLevel,
   startLevel2Match,
+  startLevel3Match,
   startNewMatch,
   updateAppSettings,
   updateLevel2Config,
+  updateLevel3Config,
   updateLiveGameConfig,
 } from '../services/firebaseDb';
 import {
   getApprovedLevel2Questions,
+  getApprovedLevel3Questions,
   getApprovedQuestionsForCell,
 } from '../utils/gameLogic';
 import { getSubjectCellPalette } from '../utils/subjectColors';
@@ -100,7 +105,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Question Bank Filter & Modal Edit
   const [bankGrade, setBankGrade] = useState<GradeLevel>('الأول متوسط');
   const [bankSubject, setBankSubject] = useState<string>('ALL');
-  const [bankLevel, setBankLevel] = useState<'ALL' | 1 | 2>('ALL');
+  const [bankLevel, setBankLevel] = useState<'ALL' | 1 | 2 | 3>('ALL');
   const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(
     null
   );
@@ -108,7 +113,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   // Direct Admin Question Add
   const [showAddQuestion, setShowAddQuestion] = useState(false);
-  const [newQLevel, setNewQLevel] = useState<1 | 2>(1);
+  const [newQLevel, setNewQLevel] = useState<1 | 2 | 3>(1);
   const [newQText, setNewQText] = useState('');
   const [newQShortAnswer, setNewQShortAnswer] = useState('');
   const [newQSubject, setNewQSubject] = useState(
@@ -214,12 +219,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleStartLevel3 = async () => {
+    setBusy(true);
+    try {
+      const res = await startLevel3Match(dbState);
+      if (!res.ok && res.error) {
+        fail(res.error);
+        return;
+      }
+      soundEngine.playStartMatch();
+      onGoToLiveArena();
+    } catch {
+      fail('حدث خطأ أثناء تشغيل المستوى الثالث.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSeedDemo = async () => {
     setBusy(true);
     try {
       await seedSchoolStarterData(dbState);
       notify(
-        'تمت إضافة بيانات تأسيسية للمدرسة (فريقين، مدرسين، وأسئلة معتمدة للمستويين الأول والثاني لمرحلة الأول متوسط).'
+        'تمت إضافة بيانات تأسيسية للمدرسة (فريقين، مدرسين، وأسئلة معتمدة للمستويات الثلاثة لمرحلة الأول متوسط).'
       );
     } catch {
       fail('تعذر إضافة البيانات التجريبية. تحقق من اتصال Firebase.');
@@ -350,7 +372,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       fail('يرجى تعبئة نص السؤال.');
       return;
     }
-    if (editingQuestion.level === 2) {
+    const isShortLevel =
+      editingQuestion.level === 2 || editingQuestion.level === 3;
+    if (isShortLevel) {
       if (!editingQuestion.shortAnswer?.trim()) {
         fail('يرجى تعبئة الجواب المختصر للسؤال.');
         return;
@@ -375,9 +399,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       fail('يرجى إدخال نص السؤال.');
       return;
     }
-    if (newQLevel === 2) {
+    const isShortLevel = newQLevel === 2 || newQLevel === 3;
+    if (isShortLevel) {
       if (!newQShortAnswer.trim()) {
-        fail('يرجى إدخال الجواب المختصر (عبارة واحدة) لسؤال الجولة السريعة.');
+        fail('يرجى إدخال الجواب المختصر (عبارة واحدة) لسؤال هذا المستوى.');
         return;
       }
     } else if (newQOptions.some((o) => !o.trim())) {
@@ -388,17 +413,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     const q: QuestionItem = {
       id: generateId('q'),
       text: newQText.trim(),
-      options:
-        newQLevel === 2
-          ? ['', '', '', '']
-          : [
-              newQOptions[0].trim(),
-              newQOptions[1].trim(),
-              newQOptions[2].trim(),
-              newQOptions[3].trim(),
-            ],
-      correctIndex: newQLevel === 2 ? 0 : newQCorrect,
-      ...(newQLevel === 2 ? { shortAnswer: newQShortAnswer.trim() } : {}),
+      options: isShortLevel
+        ? ['', '', '', '']
+        : [
+            newQOptions[0].trim(),
+            newQOptions[1].trim(),
+            newQOptions[2].trim(),
+            newQOptions[3].trim(),
+          ],
+      correctIndex: isShortLevel ? 0 : newQCorrect,
+      ...(isShortLevel ? { shortAnswer: newQShortAnswer.trim() } : {}),
       subject: newQSubject,
       grade: newQGrade,
       level: newQLevel,
@@ -924,6 +948,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   >
                     المستوى 2 (السريعة)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveCompetitionLevel(3).then(() =>
+                        notify('تم تحويل شاشة اللعب إلى المستوى الثالث (سلم الخمس درجات).')
+                      )
+                    }
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      dbState.activeCompetitionLevel === 3
+                        ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    المستوى 3 (السلم)
+                  </button>
                 </div>
               </div>
             </div>
@@ -1086,6 +1125,197 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </div>
             </div>
           </div>
+
+          {/* LEVEL 3 (5-RUNG LADDER) SETUP & LAUNCH */}
+          <div className="rounded-2xl border border-indigo-300/70 dark:border-indigo-700/60 bg-white dark:bg-slate-900 p-6 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                  <TrendingUp className="h-4 w-4" />
+                  <span>المرحلة الثالثة والأخيرة بعد انتهاء الجولة السريعة</span>
+                </div>
+                <h2 className="mt-1 font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-50">
+                  إعدادات وتشغيل المستوى الثالث والأخير (سلم الخمس درجات)
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  يبدأ الفريق الأول (X) اللعب، وبكل إجابة صحيحة يصعد الفريق درجة واحدة ويحصل على نقاطها، وتنتهي المسابقة مباشرةً فور وصول أحد الفريقين إلى الدرجة الخامسة ليُجمع الرصيد التراكمي ويُعلن الفائز.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  المرحلة الدراسية للمستوى 3
+                </label>
+                <select
+                  value={dbState.level3.grade}
+                  onChange={(e) =>
+                    updateLevel3Config({
+                      grade: e.target.value as GradeLevel,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1">
+                  الفريق الأول (X — يبدأ أولاً)
+                </label>
+                <select
+                  value={dbState.level3.teamXId || ''}
+                  onChange={(e) =>
+                    updateLevel3Config({
+                      teamXId: e.target.value || null,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="">-- اختر الفريق الأول --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
+                  الفريق الثاني (O — الدور الثاني)
+                </label>
+                <select
+                  value={dbState.level3.teamOId || ''}
+                  onChange={(e) =>
+                    updateLevel3Config({
+                      teamOId: e.target.value || null,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="">-- اختر الفريق الثاني --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  وقت كل سؤال (بالثواني — الافتراضي 30 ثانية)
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={180}
+                  step={5}
+                  value={dbState.level3.durationSeconds}
+                  onChange={(e) =>
+                    updateLevel3Config({
+                      durationSeconds: Math.max(
+                        10,
+                        Number(e.target.value) || 30
+                      ),
+                    })
+                  }
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+            </div>
+
+            {/* 5 Ladder Rung Point Values */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                تحديد نقاط كل درجة من درجات السلم الخمس (الافتراضي: 5، 10، 15، 20، 25)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <div key={idx}>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      الدرجة {idx + 1}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={200}
+                      value={dbState.level3.stepPoints[idx] ?? (idx + 1) * 5}
+                      onChange={(e) => {
+                        const nextPoints = [...dbState.level3.stepPoints] as [
+                          number,
+                          number,
+                          number,
+                          number,
+                          number,
+                        ];
+                        nextPoints[idx] = Math.max(
+                          1,
+                          Number(e.target.value) || (idx + 1) * 5
+                        );
+                        updateLevel3Config({ stepPoints: nextPoints });
+                      }}
+                      className={`${inputClass} font-mono tabular-nums`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 tabular-nums">
+                الأسئلة المعتمدة للمستوى الثالث في مرحلة ({dbState.level3.grade}):{' '}
+                <strong className="font-mono text-indigo-700 dark:text-indigo-400">
+                  {
+                    getApprovedLevel3Questions(
+                      dbState.questions,
+                      dbState.level3.grade
+                    ).length
+                  }{' '}
+                  سؤال
+                </strong>
+                {' · '}
+                وقت السؤال:{' '}
+                <strong className="font-mono">
+                  {dbState.level3.durationSeconds || 30} ثانية
+                </strong>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleStartLevel3}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 px-5 py-2.5 text-sm font-extrabold text-white transition-colors cursor-pointer"
+                >
+                  <TrendingUp className="h-4 w-4" />
+                  <span>تشغيل المستوى الثالث (السلم) الآن</span>
+                </button>
+
+                {dbState.level3.status !== 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      resetLevel3ToIdle(dbState.level3).then(() =>
+                        notify('تمت إعادة المستوى الثالث لوضع الاستعداد.')
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>إعادة تعيين المستوى 3</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1240,7 +1470,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               {q.text}
                             </p>
 
-                            {q.level === 2 ? (
+                            {q.level === 2 || q.level === 3 ? (
                               <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                                 الجواب المختصر: {q.shortAnswer}
                               </div>
@@ -1309,13 +1539,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </label>
                   <select
                     value={newQLevel}
-                    onChange={(e) =>
-                      setNewQLevel(Number(e.target.value) === 2 ? 2 : 1)
-                    }
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setNewQLevel(val === 3 ? 3 : val === 2 ? 2 : 1);
+                    }}
                     className={inputClass}
                   >
                     <option value={1}>المستوى 1 (تقاطع المعلومات)</option>
                     <option value={2}>المستوى 2 (الجولة السريعة)</option>
+                    <option value={3}>المستوى 3 (سلم الخمس درجات)</option>
                   </select>
                 </div>
                 <div>
@@ -1365,7 +1597,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 />
               </div>
 
-              {newQLevel === 2 ? (
+              {newQLevel === 2 || newQLevel === 3 ? (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     الجواب المختصر (عبارة واحدة)
@@ -1448,7 +1680,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
             </div>
 
             <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-              {(['ALL', 1, 2] as const).map((lvl) => (
+              {(['ALL', 1, 2, 3] as const).map((lvl) => (
                 <button
                   key={String(lvl)}
                   type="button"
@@ -1463,7 +1695,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     ? 'كل المستويات'
                     : lvl === 1
                       ? 'المستوى 1'
-                      : 'المستوى 2'}
+                      : lvl === 2
+                        ? 'المستوى 2'
+                        : 'المستوى 3'}
                 </button>
               ))}
             </div>
@@ -1556,7 +1790,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     {q.text}
                   </p>
-                  {q.level === 2 ? (
+                  {q.level === 2 || q.level === 3 ? (
                     <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                       الجواب المختصر: {q.shortAnswer}
                     </div>
@@ -2032,7 +2266,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               />
             </div>
 
-            {editingQuestion.level === 2 ? (
+            {editingQuestion.level === 2 || editingQuestion.level === 3 ? (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   الجواب المختصر (عبارة واحدة)
@@ -2127,7 +2361,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   تأكيد تصفير الرصيد لجميع المتسابقين
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  سيتم تصفير رصيد النقاط وإحصائيات الفوز والتعادل لجميع المجموعات المتنافسة في جميع الجولات (المستوى الأول والمستوى الثاني وسجل الجولات المكتملة)، مع الاحتفاظ بأسماء الفرق ورموز المرور والأسئلة.
+                  سيتم تصفير رصيد النقاط وإحصائيات الفوز والتعادل لجميع المجموعات المتنافسة في جميع الجولات (المستوى الأول والثاني والثالث وسجل الجولات المكتملة)، مع الاحتفاظ بأسماء الفرق ورموز المرور والأسئلة.
                 </p>
               </div>
             </div>

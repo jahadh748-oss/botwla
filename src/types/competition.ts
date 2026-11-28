@@ -51,7 +51,7 @@ export interface QuestionItem {
   shortAnswer?: string; // One-phrase answer (Level 2)
   subject: string;
   grade: GradeLevel;
-  level: number; // 1 = تقاطع المعلومات X.O, 2 = الجولة السريعة
+  level: number; // 1 = تقاطع المعلومات X.O, 2 = الجولة السريعة, 3 = سلم المعرفة (5 درجات)
   teacherId: string;
   teacherName: string;
   status: QuestionStatus;
@@ -174,6 +174,31 @@ export interface Level2State {
   updatedAt: number;
 }
 
+export interface Level3State {
+  status: 'idle' | 'playing' | 'finished';
+  grade: GradeLevel;
+  durationSeconds: number; // default 30 seconds
+  stepPoints: [number, number, number, number, number]; // default [5, 10, 15, 20, 25]
+  teamXId: string | null;
+  teamOId: string | null;
+  currentTurnSymbol: 'X' | 'O'; // Team 1 (X) starts first
+  stepX: number; // 0..5 (0 = start, 5 = top rung)
+  stepO: number; // 0..5
+  scoreX: number;
+  scoreO: number;
+  questionStartedAt: number | null;
+  answerRevealed: boolean;
+  currentQuestion: Level2QuestionView | null;
+  usedQuestionIds: string[];
+  reachedTopBy: 'X' | 'O' | null;
+  lastActionFeedback: {
+    type: 'correct' | 'wrong' | 'timeout' | 'reveal';
+    message: string;
+    timestamp: number;
+  } | null;
+  updatedAt: number;
+}
+
 export type ThemeMode = 'light' | 'dark';
 export type QuestionDisplayMode = 'focus' | 'split';
 
@@ -188,9 +213,10 @@ export interface AppDatabaseState {
   questions: Record<string, QuestionItem>;
   batches: Record<string, SubmissionBatch>;
   subjects: string[];
-  activeCompetitionLevel: 1 | 2;
+  activeCompetitionLevel: 1 | 2 | 3;
   liveGame: LiveGameState;
   level2: Level2State;
+  level3: Level3State;
   matchHistory: Record<string, MatchHistoryEntry>;
   settings: AppSettings;
 }

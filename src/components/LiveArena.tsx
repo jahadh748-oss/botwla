@@ -30,6 +30,7 @@ import { getApprovedQuestionsForCell } from '../utils/gameLogic';
 import { getSubjectCellPalette } from '../utils/subjectColors';
 import { soundEngine } from '../services/soundEngine';
 import { Level2Arena } from './Level2Arena';
+import { Level3Arena } from './Level3Arena';
 import arenaBannerImg from '../assets/images/arena_banner_1795799572344.jpg';
 
 interface LiveArenaProps {
@@ -341,6 +342,16 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
   if (dbState.activeCompetitionLevel === 2) {
     return (
       <Level2Arena
+        dbState={dbState}
+        session={session}
+        onGoToAdmin={onGoToAdmin}
+      />
+    );
+  }
+
+  if (dbState.activeCompetitionLevel === 3) {
+    return (
+      <Level3Arena
         dbState={dbState}
         session={session}
         onGoToAdmin={onGoToAdmin}

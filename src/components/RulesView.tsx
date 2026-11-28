@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Clock, Layers, Zap } from 'lucide-react';
+import { BookOpen, Clock, Layers, TrendingUp, Zap } from 'lucide-react';
 
 export const RulesView: React.FC = () => {
   return (
@@ -52,6 +52,16 @@ export const RulesView: React.FC = () => {
             </div>
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
               تبدأ بعد انتهاء المستوى الأول (X . O)، ويبدأ فيها الفريق الثاني (O) أولاً ثم الفريق الأول (X) بمدة افتراضية 4 دقائق لكل فريق، مع أسئلة سريعة بجواب مختصر وتقييم فوري من المدير (+10 نقاط لكل إجابة صحيحة) ومحاولتي تخطي لكل فريق.
+            </p>
+          </div>
+
+          <div className="md:col-span-2 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/60 dark:bg-indigo-950/30 p-5 space-y-2">
+            <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
+              <TrendingUp className="h-5 w-5 text-indigo-700 dark:text-indigo-400" />
+              <span>المستوى الثالث والأخير: سلم الخمس درجات</span>
+            </div>
+            <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+              يبدأ بعد انتهاء المستوى الثاني، ويتنافس فيه الفريقان على سلم مكوّن من 5 درجات تصاعدية بقيم (5 ثم 10 ثم 15 ثم 20 ثم 25 نقطة) وبوقت افتراضي 30 ثانية لكل سؤال. يبدأ الفريق الأول (X) اللعب، وعند الإجابة الصحيحة يصعد الفريق درجة واحدة ويحصل على نقاطها ثم ينتقل الدور للخصم، أما عند الخطأ أو انتهاء الوقت فيبقى الفريق في نفس الدرجة وينتقل الدور. وفور وصول أحد الفريقين إلى الدرجة الخامسة تنتهي المسابقة مباشرةً وتُجمع النقاط التراكمية عبر جميع الجولات لإعلان الفريق الفائز.
             </p>
           </div>
         </div>

@@ -29,7 +29,7 @@ interface TeacherPortalProps {
 
 const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
 const REQUIRED_QUESTIONS_FOR_LEVEL_1 = 10;
-const REQUIRED_QUESTIONS_FOR_LEVEL_2 = 5;
+const REQUIRED_QUESTIONS_FOR_SHORT_LEVEL = 5;
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({
   dbState,
@@ -43,7 +43,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       : 'الأول متوسط';
 
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(defaultGrade);
-  const [selectedLevel, setSelectedLevel] = useState<1 | 2>(1);
+  const [selectedLevel, setSelectedLevel] = useState<1 | 2 | 3>(1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [questionText, setQuestionText] = useState('');
   const [shortAnswer, setShortAnswer] = useState('');
@@ -85,14 +85,14 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     (q) => q.status === 'submitted' || q.status === 'approved'
   );
 
-  const requiredQuestionsCount =
-    selectedLevel === 2
-      ? REQUIRED_QUESTIONS_FOR_LEVEL_2
-      : REQUIRED_QUESTIONS_FOR_LEVEL_1;
+  const isShortAnswerLevel = selectedLevel === 2 || selectedLevel === 3;
+  const requiredQuestionsCount = isShortAnswerLevel
+    ? REQUIRED_QUESTIONS_FOR_SHORT_LEVEL
+    : REQUIRED_QUESTIONS_FOR_LEVEL_1;
 
   const validDraftCount = readyToSendQuestions.filter((q) => {
     if (!q.text.trim()) return false;
-    if (selectedLevel === 2) {
+    if (isShortAnswerLevel) {
       return Boolean(q.shortAnswer?.trim());
     }
     return (
@@ -118,9 +118,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       return;
     }
 
-    if (selectedLevel === 2) {
+    if (isShortAnswerLevel) {
       if (!shortAnswer.trim()) {
-        setError('يرجى كتابة الجواب المختصر (عبارة واحدة) للسؤال.');
+        setError('يرجى كتابة الجواب المختصر الواضح (عبارة واحدة) للسؤال.');
         return;
       }
     } else if (options.some((opt) => !opt.trim())) {
@@ -132,17 +132,16 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     const item: QuestionItem = {
       id: editingId || generateId('q'),
       text: questionText.trim(),
-      options:
-        selectedLevel === 2
-          ? ['', '', '', '']
-          : [
-              options[0].trim(),
-              options[1].trim(),
-              options[2].trim(),
-              options[3].trim(),
-            ],
-      correctIndex: selectedLevel === 2 ? 0 : correctIndex,
-      ...(selectedLevel === 2 ? { shortAnswer: shortAnswer.trim() } : {}),
+      options: isShortAnswerLevel
+        ? ['', '', '', '']
+        : [
+            options[0].trim(),
+            options[1].trim(),
+            options[2].trim(),
+            options[3].trim(),
+          ],
+      correctIndex: isShortAnswerLevel ? 0 : correctIndex,
+      ...(isShortAnswerLevel ? { shortAnswer: shortAnswer.trim() } : {}),
       subject: teacher.subject,
       grade: selectedGrade,
       level: selectedLevel,
@@ -209,9 +208,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             أهلاً بك: {teacher.name}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            {selectedLevel === 2
-              ? 'أضف 5 أسئلة على الأقل للمستوى الثاني (الجولة السريعة) مع جواب مختصر من عبارة واحدة لكل سؤال لإرسالها إلى مدير المدرسة.'
-              : 'أضف 10 أسئلة على الأقل بأربع اختيارات وتحديد الإجابة الصحيحة لكل مرحلة لإرسالها إلى مدير المدرسة.'}
+            {selectedLevel === 3
+              ? 'أضف 5 أسئلة على الأقل للمستوى الثالث (سلم الخمس درجات) بإجابة واضحة ومختصرة لكل سؤال لإرسالها إلى مدير المدرسة.'
+              : selectedLevel === 2
+                ? 'أضف 5 أسئلة على الأقل للمستوى الثاني (الجولة السريعة) مع جواب مختصر من عبارة واحدة لكل سؤال لإرسالها إلى مدير المدرسة.'
+                : 'أضف 10 أسئلة على الأقل بأربع اختيارات وتحديد الإجابة الصحيحة لكل مرحلة لإرسالها إلى مدير المدرسة.'}
           </p>
         </div>
 
@@ -254,7 +255,8 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             <select
               value={selectedLevel}
               onChange={(e) => {
-                const lvl = Number(e.target.value) === 2 ? 2 : 1;
+                const rawVal = Number(e.target.value);
+                const lvl: 1 | 2 | 3 = rawVal === 3 ? 3 : rawVal === 2 ? 2 : 1;
                 setSelectedLevel(lvl);
                 setEditingId(null);
                 setQuestionText('');
@@ -267,6 +269,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             >
               <option value={1}>المستوى الأول: تقاطع المعلومات (X . O)</option>
               <option value={2}>المستوى الثاني: الجولة السريعة</option>
+              <option value={3}>المستوى الثالث: سلم الخمس درجات</option>
             </select>
           </div>
         </div>
@@ -314,10 +317,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             />
           </div>
 
-          {selectedLevel === 2 ? (
+          {isShortAnswerLevel ? (
             <div>
               <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                الجواب المختصر (من عبارة واحدة — بدون خيارات)
+                الجواب المختصر الواضح (من عبارة واحدة — بدون خيارات)
               </label>
               <input
                 type="text"
@@ -407,9 +410,11 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
               <div>
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
                   مسودة أسئلة{' '}
-                  {selectedLevel === 2
-                    ? 'المستوى الثاني (الجولة السريعة)'
-                    : 'المستوى الأول'}{' '}
+                  {selectedLevel === 3
+                    ? 'المستوى الثالث (سلم الخمس درجات)'
+                    : selectedLevel === 2
+                      ? 'المستوى الثاني (الجولة السريعة)'
+                      : 'المستوى الأول'}{' '}
                   ({selectedGrade})
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
@@ -515,7 +520,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                     <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                       {q.text}
                     </p>
-                    {q.level === 2 ? (
+                    {q.level === 2 || q.level === 3 ? (
                       <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
                         الجواب المختصر: {q.shortAnswer}
                       </div>
@@ -588,7 +593,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                         {q.status === 'approved'
                           ? 'معتمد في المسابقة'
                           : 'مرسل بانتظار اعتماد المدير'}
-                        {q.level === 2 && q.shortAnswer
+                        {(q.level === 2 || q.level === 3) && q.shortAnswer
                           ? ` · الجواب: ${q.shortAnswer}`
                           : ''}
                       </p>

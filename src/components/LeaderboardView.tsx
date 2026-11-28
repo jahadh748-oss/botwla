@@ -152,6 +152,14 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({
                             m.winner === 'X' ? m.teamXName : m.teamOName
                           } (${Math.max(m.pointsAwardedX, m.pointsAwardedO)} نقطة)`}
                     </span>
+                  ) : m.level === 3 ? (
+                    <span className="text-indigo-800 dark:text-indigo-300 tabular-nums">
+                      {m.winner === 'DRAW'
+                        ? `تعادل بالسلم (${m.pointsAwardedX} - ${m.pointsAwardedO})`
+                        : `صعود ${
+                            m.winner === 'X' ? m.teamXName : m.teamOName
+                          } (${m.pointsAwardedX} مقابل ${m.pointsAwardedO} نقطة)`}
+                    </span>
                   ) : m.winner === 'DRAW' ? (
                     <span className="text-amber-800 dark:text-amber-300">
                       تعادل (+50 لكل فريق)
