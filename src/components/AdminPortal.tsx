@@ -18,6 +18,8 @@ import {
   Sun,
   Maximize2,
   Columns2,
+  Zap,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   AppDatabaseState,
@@ -35,6 +37,8 @@ import {
   deleteTeacher,
   deleteTeam,
   generateId,
+  resetAllContestantScores,
+  resetLevel2ToIdle,
   resetMatchToIdle,
   returnBatchToTeacher,
   saveQuestion,
@@ -42,11 +46,17 @@ import {
   saveTeacher,
   saveTeam,
   seedSchoolStarterData,
+  setActiveCompetitionLevel,
+  startLevel2Match,
   startNewMatch,
   updateAppSettings,
+  updateLevel2Config,
   updateLiveGameConfig,
 } from '../services/firebaseDb';
-import { getApprovedQuestionsForCell } from '../utils/gameLogic';
+import {
+  getApprovedLevel2Questions,
+  getApprovedQuestionsForCell,
+} from '../utils/gameLogic';
 import { getSubjectCellPalette } from '../utils/subjectColors';
 import { soundEngine } from '../services/soundEngine';
 
@@ -67,6 +77,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [statusNotice, setStatusNotice] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showResetScoresConfirm, setShowResetScoresConfirm] = useState(false);
 
   // Teacher Form
   const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
@@ -89,6 +100,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Question Bank Filter & Modal Edit
   const [bankGrade, setBankGrade] = useState<GradeLevel>('الأول متوسط');
   const [bankSubject, setBankSubject] = useState<string>('ALL');
+  const [bankLevel, setBankLevel] = useState<'ALL' | 1 | 2>('ALL');
   const [editingQuestion, setEditingQuestion] = useState<QuestionItem | null>(
     null
   );
@@ -96,7 +108,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   // Direct Admin Question Add
   const [showAddQuestion, setShowAddQuestion] = useState(false);
+  const [newQLevel, setNewQLevel] = useState<1 | 2>(1);
   const [newQText, setNewQText] = useState('');
+  const [newQShortAnswer, setNewQShortAnswer] = useState('');
   const [newQSubject, setNewQSubject] = useState(
     dbState.subjects[0] || 'الفيزياء'
   );
@@ -183,15 +197,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleStartLevel2 = async () => {
+    setBusy(true);
+    try {
+      const res = await startLevel2Match(dbState);
+      if (!res.ok && res.error) {
+        fail(res.error);
+        return;
+      }
+      soundEngine.playStartMatch();
+      onGoToLiveArena();
+    } catch {
+      fail('حدث خطأ أثناء تشغيل المستوى الثاني.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSeedDemo = async () => {
     setBusy(true);
     try {
       await seedSchoolStarterData(dbState);
       notify(
-        'تمت إضافة بيانات تأسيسية للمدرسة (فريقين، مدرسين، وأسئلة معتمدة لمرحلة الأول متوسط).'
+        'تمت إضافة بيانات تأسيسية للمدرسة (فريقين، مدرسين، وأسئلة معتمدة للمستويين الأول والثاني لمرحلة الأول متوسط).'
       );
     } catch {
       fail('تعذر إضافة البيانات التجريبية. تحقق من اتصال Firebase.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmResetAllScores = async () => {
+    setBusy(true);
+    try {
+      await resetAllContestantScores(dbState);
+      soundEngine.playClick();
+      setShowResetScoresConfirm(false);
+      notify('تم تصفير الرصيد لجميع المتسابقين في جميع الجولات بنجاح.');
+    } catch {
+      fail('تعذر تصفير الأرصدة. تحقق من الاتصال بقاعدة البيانات.');
     } finally {
       setBusy(false);
     }
@@ -301,13 +346,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const handleSaveEditedQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingQuestion) return;
-    if (
-      !editingQuestion.text.trim() ||
-      editingQuestion.options.some((o) => !o.trim())
-    ) {
-      fail('يرجى تعبئة نص السؤال وجميع الاختيارات الأربعة.');
+    if (!editingQuestion.text.trim()) {
+      fail('يرجى تعبئة نص السؤال.');
       return;
     }
+    if (editingQuestion.level === 2) {
+      if (!editingQuestion.shortAnswer?.trim()) {
+        fail('يرجى تعبئة الجواب المختصر للسؤال.');
+        return;
+      }
+    } else if (editingQuestion.options.some((o) => !o.trim())) {
+      fail('يرجى تعبئة جميع الاختيارات الأربعة.');
+      return;
+    }
+
     try {
       await saveQuestion(editingQuestion);
       setEditingQuestion(null);
@@ -319,23 +371,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const handleCreateAdminQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newQText.trim() || newQOptions.some((o) => !o.trim())) {
-      fail('يرجى إدخال نص السؤال والاختيارات الأربعة.');
+    if (!newQText.trim()) {
+      fail('يرجى إدخال نص السؤال.');
       return;
     }
+    if (newQLevel === 2) {
+      if (!newQShortAnswer.trim()) {
+        fail('يرجى إدخال الجواب المختصر (عبارة واحدة) لسؤال الجولة السريعة.');
+        return;
+      }
+    } else if (newQOptions.some((o) => !o.trim())) {
+      fail('يرجى إدخال الاختيارات الأربعة.');
+      return;
+    }
+
     const q: QuestionItem = {
       id: generateId('q'),
       text: newQText.trim(),
-      options: [
-        newQOptions[0].trim(),
-        newQOptions[1].trim(),
-        newQOptions[2].trim(),
-        newQOptions[3].trim(),
-      ],
-      correctIndex: newQCorrect,
+      options:
+        newQLevel === 2
+          ? ['', '', '', '']
+          : [
+              newQOptions[0].trim(),
+              newQOptions[1].trim(),
+              newQOptions[2].trim(),
+              newQOptions[3].trim(),
+            ],
+      correctIndex: newQLevel === 2 ? 0 : newQCorrect,
+      ...(newQLevel === 2 ? { shortAnswer: newQShortAnswer.trim() } : {}),
       subject: newQSubject,
       grade: newQGrade,
-      level: 1,
+      level: newQLevel,
       teacherId: 'admin',
       teacherName: 'إدارة البطولة',
       status: 'approved',
@@ -345,6 +411,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     try {
       await saveQuestion(q);
       setNewQText('');
+      setNewQShortAnswer('');
       setNewQOptions(['', '', '', '']);
       setNewQCorrect(0);
       setShowAddQuestion(false);
@@ -357,6 +424,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const filteredBankQuestions = allQuestions.filter((q) => {
     if (q.grade !== bankGrade) return false;
     if (bankSubject !== 'ALL' && q.subject !== bankSubject) return false;
+    if (bankLevel !== 'ALL' && q.level !== bankLevel) return false;
     return true;
   });
 
@@ -377,6 +445,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busy || teamsList.length === 0}
+            onClick={() => setShowResetScoresConfirm(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 px-4 py-2 text-xs sm:text-sm font-bold text-rose-800 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/60 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>تصفير الرصيد للجميع</span>
+          </button>
+
           <button
             type="button"
             disabled={busy}
@@ -730,8 +808,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     يتم سحب الأسئلة المعتمدة تلقائياً لكل خانة من بنك المرحلة المحددة فقط.
                   </p>
                 </div>
-                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  المستويات 2 و 3: قريباً
+                <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  المستوى 2 (الجولة السريعة) متاح بالأسفل
                 </span>
               </div>
 
@@ -791,6 +869,220 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <Plus className="h-4 w-4" />
                   <span>إضافة مادة</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* LEVEL 2 (SPEED ROUND) SETUP & LAUNCH */}
+          <div className="rounded-2xl border border-amber-300/70 dark:border-amber-700/60 bg-white dark:bg-slate-900 p-6 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-amber-400">
+                  <Zap className="h-4 w-4" />
+                  <span>المرحلة الثانية بعد انتهاء X . O</span>
+                </div>
+                <h2 className="mt-1 font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-50">
+                  إعدادات وتشغيل المستوى الثاني (الجولة السريعة)
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  يبدأ الفريق الثاني (O) أولاً، ثم الفريق الأول (X). النقاط تُضاف تراكمياً إلى رصيد الفريقين وتظهر أعلى الشاشة.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  الشاشة المعروضة للجميع الآن:
+                </span>
+                <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveCompetitionLevel(1).then(() =>
+                        notify('تم تحويل شاشة اللعب إلى المستوى الأول (X . O).')
+                      )
+                    }
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      dbState.activeCompetitionLevel === 1
+                        ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    المستوى 1 (X . O)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveCompetitionLevel(2).then(() =>
+                        notify('تم تحويل شاشة اللعب إلى المستوى الثاني (الجولة السريعة).')
+                      )
+                    }
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                      dbState.activeCompetitionLevel === 2
+                        ? 'bg-white dark:bg-slate-700 text-amber-700 dark:text-amber-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    المستوى 2 (السريعة)
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  المرحلة الدراسية للمستوى 2
+                </label>
+                <select
+                  value={dbState.level2.grade}
+                  onChange={(e) =>
+                    updateLevel2Config({
+                      grade: e.target.value as GradeLevel,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-rose-800 dark:text-rose-300 mb-1">
+                  الفريق الثاني (O — يبدأ أولاً)
+                </label>
+                <select
+                  value={dbState.level2.teamOId || ''}
+                  onChange={(e) =>
+                    updateLevel2Config({
+                      teamOId: e.target.value || null,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="">-- اختر الفريق الثاني --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-blue-800 dark:text-blue-300 mb-1">
+                  الفريق الأول (X — يلعب ثانياً)
+                </label>
+                <select
+                  value={dbState.level2.teamXId || ''}
+                  onChange={(e) =>
+                    updateLevel2Config({
+                      teamXId: e.target.value || null,
+                    })
+                  }
+                  className={inputClass}
+                >
+                  <option value="">-- اختر الفريق الأول --</option>
+                  {teamsList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  وقت الجولة لكل فريق (بالثواني — الافتراضي 240 = 4 دقائق)
+                </label>
+                <input
+                  type="number"
+                  min={30}
+                  max={900}
+                  step={30}
+                  value={dbState.level2.durationSeconds}
+                  onChange={(e) =>
+                    updateLevel2Config({
+                      durationSeconds: Math.max(
+                        30,
+                        Number(e.target.value) || 240
+                      ),
+                    })
+                  }
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  نقاط كل إجابة صحيحة (الافتراضي 10)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={dbState.level2.pointsPerQuestion}
+                  onChange={(e) =>
+                    updateLevel2Config({
+                      pointsPerQuestion: Math.max(
+                        1,
+                        Number(e.target.value) || 10
+                      ),
+                    })
+                  }
+                  className={`${inputClass} font-mono tabular-nums`}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 tabular-nums">
+                الأسئلة المعتمدة للجولة السريعة في مرحلة ({dbState.level2.grade}):{' '}
+                <strong className="font-mono text-emerald-700 dark:text-emerald-400">
+                  {
+                    getApprovedLevel2Questions(
+                      dbState.questions,
+                      dbState.level2.grade
+                    ).length
+                  }{' '}
+                  سؤال
+                </strong>
+                {' · '}
+                الوقت المحدد:{' '}
+                <strong className="font-mono">
+                  {Math.floor((dbState.level2.durationSeconds || 240) / 60)} د و{' '}
+                  {(dbState.level2.durationSeconds || 240) % 60} ث
+                </strong>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleStartLevel2}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-5 py-2.5 text-sm font-extrabold text-slate-950 transition-colors cursor-pointer"
+                >
+                  <Zap className="h-4 w-4" />
+                  <span>تشغيل المستوى الثاني (الجولة السريعة) الآن</span>
+                </button>
+
+                {dbState.level2.status !== 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      resetLevel2ToIdle(dbState.level2).then(() =>
+                        notify('تمت إعادة المستوى الثاني لوضع الاستعداد.')
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>إعادة تعيين المستوى 2</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -948,20 +1240,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               {q.text}
                             </p>
 
-                            <div className="grid grid-cols-2 gap-1.5 text-xs">
-                              {q.options.map((opt, oIdx) => (
-                                <div
-                                  key={oIdx}
-                                  className={`rounded-lg px-2.5 py-1.5 border ${
-                                    q.correctIndex === oIdx
-                                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
-                                      : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {OPTION_LETTERS[oIdx]}) {opt}
-                                </div>
-                              ))}
-                            </div>
+                            {q.level === 2 ? (
+                              <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                                الجواب المختصر: {q.shortAnswer}
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                                {q.options.map((opt, oIdx) => (
+                                  <div
+                                    key={oIdx}
+                                    className={`rounded-lg px-2.5 py-1.5 border ${
+                                      q.correctIndex === oIdx
+                                        ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                                        : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                  >
+                                    {OPTION_LETTERS[oIdx]}) {opt}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -1004,7 +1302,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
                 إضافة سؤال واعتماده مباشرة
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    المستوى
+                  </label>
+                  <select
+                    value={newQLevel}
+                    onChange={(e) =>
+                      setNewQLevel(Number(e.target.value) === 2 ? 2 : 1)
+                    }
+                    className={inputClass}
+                  >
+                    <option value={1}>المستوى 1 (تقاطع المعلومات)</option>
+                    <option value={2}>المستوى 2 (الجولة السريعة)</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     المرحلة الدراسية
@@ -1052,35 +1365,50 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {newQOptions.map((opt, idx) => (
-                  <div key={idx} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      name="newQCorrect"
-                      checked={newQCorrect === idx}
-                      onChange={() => setNewQCorrect(idx)}
-                      className="h-4 w-4 text-emerald-700"
-                    />
-                    <input
-                      type="text"
-                      value={opt}
-                      onChange={(e) => {
-                        const copy = [...newQOptions] as [
-                          string,
-                          string,
-                          string,
-                          string,
-                        ];
-                        copy[idx] = e.target.value;
-                        setNewQOptions(copy);
-                      }}
-                      placeholder={`الاختيار (${OPTION_LETTERS[idx]})`}
-                      className={inputClass}
-                    />
-                  </div>
-                ))}
-              </div>
+              {newQLevel === 2 ? (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    الجواب المختصر (عبارة واحدة)
+                  </label>
+                  <input
+                    type="text"
+                    value={newQShortAnswer}
+                    onChange={(e) => setNewQShortAnswer(e.target.value)}
+                    placeholder="اكتب الجواب المختصر..."
+                    className={inputClass}
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {newQOptions.map((opt, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="newQCorrect"
+                        checked={newQCorrect === idx}
+                        onChange={() => setNewQCorrect(idx)}
+                        className="h-4 w-4 text-emerald-700"
+                      />
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => {
+                          const copy = [...newQOptions] as [
+                            string,
+                            string,
+                            string,
+                            string,
+                          ];
+                          copy[idx] = e.target.value;
+                          setNewQOptions(copy);
+                        }}
+                        placeholder={`الاختيار (${OPTION_LETTERS[idx]})`}
+                        className={inputClass}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2">
                 <button
@@ -1119,6 +1447,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               ))}
             </div>
 
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+              {(['ALL', 1, 2] as const).map((lvl) => (
+                <button
+                  key={String(lvl)}
+                  type="button"
+                  onClick={() => setBankLevel(lvl)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    bankLevel === lvl
+                      ? 'bg-white dark:bg-slate-700 text-emerald-800 dark:text-emerald-300 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {lvl === 'ALL'
+                    ? 'كل المستويات'
+                    : lvl === 1
+                      ? 'المستوى 1'
+                      : 'المستوى 2'}
+                </button>
+              ))}
+            </div>
+
             <select
               value={bankSubject}
               onChange={(e) => setBankSubject(e.target.value)}
@@ -1150,7 +1499,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 >
                   <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
                     <span>
-                      {q.subject} · {q.teacherName} ·{' '}
+                      المستوى {q.level} · {q.subject} · {q.teacherName} ·{' '}
                       <strong
                         className={
                           q.status === 'approved'
@@ -1207,20 +1556,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     {q.text}
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5 text-xs">
-                    {q.options.map((opt, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-lg px-2.5 py-1.5 border ${
-                          q.correctIndex === idx
-                            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
-                            : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        {OPTION_LETTERS[idx]}) {opt}
-                      </div>
-                    ))}
-                  </div>
+                  {q.level === 2 ? (
+                    <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                      الجواب المختصر: {q.shortAnswer}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-1.5 text-xs">
+                      {q.options.map((opt, idx) => (
+                        <div
+                          key={idx}
+                          className={`rounded-lg px-2.5 py-1.5 border ${
+                            q.correctIndex === idx
+                              ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                              : 'border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          {OPTION_LETTERS[idx]}) {opt}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1496,14 +1851,28 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           </form>
 
           <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
-                الفرق المسجلة ونقاطها المحفوظة
-              </h2>
-              <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-                <Award className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                <span>محفوظة تلقائياً في السحابة</span>
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
+                  الفرق المسجلة ونقاطها المحفوظة
+                </h2>
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <Award className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>محفوظة تلقائياً في السحابة</span>
+                </span>
+              </div>
+
+              {teamsList.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setShowResetScoresConfirm(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 dark:border-rose-700 bg-rose-50 dark:bg-rose-950/50 px-3.5 py-2 text-xs font-bold text-rose-800 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-900/60 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>تصفير رصيد جميع المتسابقين (كل الجولات)</span>
+                </button>
+              )}
             </div>
 
             {teamsList.length === 0 ? (
@@ -1663,45 +2032,64 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               />
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                الاختيارات الأربعة (حدد الإجابة الصحيحة)
-              </label>
-              {editingQuestion.options.map((opt, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="editCorrect"
-                    checked={editingQuestion.correctIndex === idx}
-                    onChange={() =>
-                      setEditingQuestion({
-                        ...editingQuestion,
-                        correctIndex: idx,
-                      })
-                    }
-                    className="h-4 w-4 text-emerald-700"
-                  />
-                  <input
-                    type="text"
-                    value={opt}
-                    onChange={(e) => {
-                      const nextOpts = [...editingQuestion.options] as [
-                        string,
-                        string,
-                        string,
-                        string,
-                      ];
-                      nextOpts[idx] = e.target.value;
-                      setEditingQuestion({
-                        ...editingQuestion,
-                        options: nextOpts,
-                      });
-                    }}
-                    className={inputClass}
-                  />
-                </div>
-              ))}
-            </div>
+            {editingQuestion.level === 2 ? (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  الجواب المختصر (عبارة واحدة)
+                </label>
+                <input
+                  type="text"
+                  value={editingQuestion.shortAnswer || ''}
+                  onChange={(e) =>
+                    setEditingQuestion({
+                      ...editingQuestion,
+                      shortAnswer: e.target.value,
+                    })
+                  }
+                  className={inputClass}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  الاختيارات الأربعة (حدد الإجابة الصحيحة)
+                </label>
+                {editingQuestion.options.map((opt, idx) => (
+                  <div key={idx} className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="editCorrect"
+                      checked={editingQuestion.correctIndex === idx}
+                      onChange={() =>
+                        setEditingQuestion({
+                          ...editingQuestion,
+                          correctIndex: idx,
+                        })
+                      }
+                      className="h-4 w-4 text-emerald-700"
+                    />
+                    <input
+                      type="text"
+                      value={opt}
+                      onChange={(e) => {
+                        const nextOpts = [...editingQuestion.options] as [
+                          string,
+                          string,
+                          string,
+                          string,
+                        ];
+                        nextOpts[idx] = e.target.value;
+                        setEditingQuestion({
+                          ...editingQuestion,
+                          options: nextOpts,
+                        });
+                      }}
+                      className={inputClass}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1719,6 +2107,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* RESET ALL CONTESTANT SCORES CONFIRMATION MODAL */}
+      {showResetScoresConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6 space-y-5 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="font-display text-lg font-extrabold text-slate-900 dark:text-slate-50">
+                  تأكيد تصفير الرصيد لجميع المتسابقين
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  سيتم تصفير رصيد النقاط وإحصائيات الفوز والتعادل لجميع المجموعات المتنافسة في جميع الجولات (المستوى الأول والمستوى الثاني وسجل الجولات المكتملة)، مع الاحتفاظ بأسماء الفرق ورموز المرور والأسئلة.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setShowResetScoresConfirm(false)}
+                className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmResetAllScores}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 px-5 py-2 text-sm font-bold text-white cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" />
+                <span>{busy ? 'جاري التصفير...' : 'نعم، صفّر الرصيد للجميع'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

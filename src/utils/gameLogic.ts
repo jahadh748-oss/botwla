@@ -111,3 +111,43 @@ export function pickNonRepeatingQuestion(
     updatedUsedIds: [...baseUsed, selected.id],
   };
 }
+
+export function getApprovedLevel2Questions(
+  questions: Record<string, QuestionItem>,
+  grade: GradeLevel
+): QuestionItem[] {
+  return Object.values(questions).filter(
+    (q) =>
+      q.status === 'approved' &&
+      q.grade === grade &&
+      q.level === 2 &&
+      Boolean(q.shortAnswer?.trim())
+  );
+}
+
+export function pickNonRepeatingLevel2Question(
+  questions: Record<string, QuestionItem>,
+  grade: GradeLevel,
+  usedIds: string[]
+): { question: QuestionItem | null; updatedUsedIds: string[] } {
+  const pool = getApprovedLevel2Questions(questions, grade);
+  if (pool.length === 0) {
+    return { question: null, updatedUsedIds: [] };
+  }
+
+  let remaining = pool.filter((q) => !usedIds.includes(q.id));
+  let baseUsed = usedIds;
+
+  if (remaining.length === 0) {
+    remaining = pool;
+    baseUsed = [];
+  }
+
+  const randomIndex = Math.floor(Math.random() * remaining.length);
+  const selected = remaining[randomIndex];
+
+  return {
+    question: selected,
+    updatedUsedIds: [...baseUsed, selected.id],
+  };
+}

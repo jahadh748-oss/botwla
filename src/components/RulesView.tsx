@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Clock, Layers, Shield } from 'lucide-react';
+import { BookOpen, Clock, Layers, Zap } from 'lucide-react';
 
 export const RulesView: React.FC = () => {
   return (
@@ -47,11 +47,11 @@ export const RulesView: React.FC = () => {
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/60 p-5 space-y-2">
             <div className="flex items-center gap-2 font-display text-base font-bold text-slate-900 dark:text-slate-100">
-              <Shield className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
-              <span>المستويات القادمة في البطولة</span>
+              <Zap className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+              <span>المستوى الثاني: الجولة السريعة</span>
             </div>
             <p className="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-              تمثل مسابقة تقاطع المعلومات (X . O) المستوى الأول من البطولة، وسيتم إضافة المستويات التنافسية التالية في الجولات القادمة مع احتفاظ الفرق بنقاطها التراكمية.
+              تبدأ بعد انتهاء المستوى الأول (X . O)، ويبدأ فيها الفريق الثاني (O) أولاً ثم الفريق الأول (X) بمدة افتراضية 4 دقائق لكل فريق، مع أسئلة سريعة بجواب مختصر وتقييم فوري من المدير (+10 نقاط لكل إجابة صحيحة) ومحاولتي تخطي لكل فريق.
             </p>
           </div>
         </div>

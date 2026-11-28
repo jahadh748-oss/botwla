@@ -47,10 +47,11 @@ export interface QuestionItem {
   id: string;
   text: string;
   options: [string, string, string, string];
-  correctIndex: number; // 0..3
+  correctIndex: number; // 0..3 (Level 1)
+  shortAnswer?: string; // One-phrase answer (Level 2)
   subject: string;
   grade: GradeLevel;
-  level: number; // 1 = تقاطع المعلومات X.O
+  level: number; // 1 = تقاطع المعلومات X.O, 2 = الجولة السريعة
   teacherId: string;
   teacherName: string;
   status: QuestionStatus;
@@ -138,6 +139,41 @@ export interface LiveGameState {
   updatedAt: number;
 }
 
+export interface Level2QuestionView {
+  questionId: string;
+  text: string;
+  shortAnswer: string;
+  subject: string;
+  teacherName: string;
+}
+
+export interface Level2State {
+  status: 'idle' | 'playing' | 'between_turns' | 'finished';
+  grade: GradeLevel;
+  durationSeconds: number; // default 240 (4 minutes)
+  pointsPerQuestion: number; // default 10
+  teamXId: string | null;
+  teamOId: string | null;
+  currentTurnSymbol: 'O' | 'X'; // Team O (second team) plays first
+  turnStartedAt: number | null;
+  skipsRemaining: number; // max 2 per turn
+  answerRevealed: boolean;
+  currentQuestion: Level2QuestionView | null;
+  usedQuestionIds: string[];
+  scoreO: number;
+  scoreX: number;
+  correctCountO: number;
+  correctCountX: number;
+  wrongCountO: number;
+  wrongCountX: number;
+  lastActionFeedback: {
+    type: 'correct' | 'wrong' | 'skip' | 'reveal' | 'turn_end';
+    message: string;
+    timestamp: number;
+  } | null;
+  updatedAt: number;
+}
+
 export type ThemeMode = 'light' | 'dark';
 export type QuestionDisplayMode = 'focus' | 'split';
 
@@ -152,7 +188,9 @@ export interface AppDatabaseState {
   questions: Record<string, QuestionItem>;
   batches: Record<string, SubmissionBatch>;
   subjects: string[];
+  activeCompetitionLevel: 1 | 2;
   liveGame: LiveGameState;
+  level2: Level2State;
   matchHistory: Record<string, MatchHistoryEntry>;
   settings: AppSettings;
 }

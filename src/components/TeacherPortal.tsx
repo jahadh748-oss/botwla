@@ -29,6 +29,7 @@ interface TeacherPortalProps {
 
 const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د'];
 const REQUIRED_QUESTIONS_FOR_LEVEL_1 = 10;
+const REQUIRED_QUESTIONS_FOR_LEVEL_2 = 5;
 
 export const TeacherPortal: React.FC<TeacherPortalProps> = ({
   dbState,
@@ -42,9 +43,10 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       : 'الأول متوسط';
 
   const [selectedGrade, setSelectedGrade] = useState<GradeLevel>(defaultGrade);
-  const [selectedLevel] = useState<number>(1);
+  const [selectedLevel, setSelectedLevel] = useState<1 | 2>(1);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [questionText, setQuestionText] = useState('');
+  const [shortAnswer, setShortAnswer] = useState('');
   const [options, setOptions] = useState<[string, string, string, string]>([
     '',
     '',
@@ -83,15 +85,24 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     (q) => q.status === 'submitted' || q.status === 'approved'
   );
 
-  const validDraftCount = readyToSendQuestions.filter(
-    (q) =>
-      q.text.trim().length > 0 &&
+  const requiredQuestionsCount =
+    selectedLevel === 2
+      ? REQUIRED_QUESTIONS_FOR_LEVEL_2
+      : REQUIRED_QUESTIONS_FOR_LEVEL_1;
+
+  const validDraftCount = readyToSendQuestions.filter((q) => {
+    if (!q.text.trim()) return false;
+    if (selectedLevel === 2) {
+      return Boolean(q.shortAnswer?.trim());
+    }
+    return (
       q.options.every((opt) => opt.trim().length > 0) &&
       q.correctIndex >= 0 &&
       q.correctIndex <= 3
-  ).length;
+    );
+  }).length;
 
-  const canSubmitBatch = validDraftCount >= REQUIRED_QUESTIONS_FOR_LEVEL_1;
+  const canSubmitBatch = validDraftCount >= requiredQuestionsCount;
 
   const teacherBatches = Object.values(dbState.batches)
     .filter((b) => b.teacherId === teacher.id)
@@ -106,7 +117,13 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       setError('يرجى كتابة نص السؤال.');
       return;
     }
-    if (options.some((opt) => !opt.trim())) {
+
+    if (selectedLevel === 2) {
+      if (!shortAnswer.trim()) {
+        setError('يرجى كتابة الجواب المختصر (عبارة واحدة) للسؤال.');
+        return;
+      }
+    } else if (options.some((opt) => !opt.trim())) {
       setError('يجب إدخال جميع الاختيارات الأربعة للسؤال.');
       return;
     }
@@ -115,13 +132,17 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
     const item: QuestionItem = {
       id: editingId || generateId('q'),
       text: questionText.trim(),
-      options: [
-        options[0].trim(),
-        options[1].trim(),
-        options[2].trim(),
-        options[3].trim(),
-      ],
-      correctIndex,
+      options:
+        selectedLevel === 2
+          ? ['', '', '', '']
+          : [
+              options[0].trim(),
+              options[1].trim(),
+              options[2].trim(),
+              options[3].trim(),
+            ],
+      correctIndex: selectedLevel === 2 ? 0 : correctIndex,
+      ...(selectedLevel === 2 ? { shortAnswer: shortAnswer.trim() } : {}),
       subject: teacher.subject,
       grade: selectedGrade,
       level: selectedLevel,
@@ -140,6 +161,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
       soundEngine.playClick();
       setEditingId(null);
       setQuestionText('');
+      setShortAnswer('');
       setOptions(['', '', '', '']);
       setCorrectIndex(0);
       setNotice(
@@ -187,7 +209,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             أهلاً بك: {teacher.name}
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
-            أضف 10 أسئلة على الأقل بأربع اختيارات وتحديد الإجابة الصحيحة لكل مرحلة لإرسالها إلى مدير المدرسة.
+            {selectedLevel === 2
+              ? 'أضف 5 أسئلة على الأقل للمستوى الثاني (الجولة السريعة) مع جواب مختصر من عبارة واحدة لكل سؤال لإرسالها إلى مدير المدرسة.'
+              : 'أضف 10 أسئلة على الأقل بأربع اختيارات وتحديد الإجابة الصحيحة لكل مرحلة لإرسالها إلى مدير المدرسة.'}
           </p>
         </div>
 
@@ -227,9 +251,23 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
               جولة المسابقة
             </label>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
-              المستوى الأول: تقاطع المعلومات (X . O)
-            </div>
+            <select
+              value={selectedLevel}
+              onChange={(e) => {
+                const lvl = Number(e.target.value) === 2 ? 2 : 1;
+                setSelectedLevel(lvl);
+                setEditingId(null);
+                setQuestionText('');
+                setShortAnswer('');
+                setOptions(['', '', '', '']);
+                setError('');
+                setNotice('');
+              }}
+              className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm font-bold text-slate-900 dark:text-slate-100 focus:border-emerald-700 focus:outline-none"
+            >
+              <option value={1}>المستوى الأول: تقاطع المعلومات (X . O)</option>
+              <option value={2}>المستوى الثاني: الجولة السريعة</option>
+            </select>
           </div>
         </div>
       </div>
@@ -276,49 +314,64 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
             />
           </div>
 
-          <div className="space-y-2.5">
-            <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-              الاختيارات الأربعة (انقر الدائرة لتحديد الإجابة الصحيحة)
-            </label>
-            {options.map((opt, idx) => (
-              <div
-                key={idx}
-                className={`flex items-center gap-2.5 rounded-xl border p-2 transition-colors ${
-                  correctIndex === idx
-                    ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="teacherCorrectOpt"
-                  checked={correctIndex === idx}
-                  onChange={() => setCorrectIndex(idx)}
-                  aria-label={`تحديد الاختيار ${OPTION_LETTERS[idx]} كإجابة صحيحة`}
-                  className="h-4 w-4 text-emerald-700 cursor-pointer"
-                />
-                <span className="font-display text-xs font-bold text-slate-600 dark:text-slate-300 w-5 text-center">
-                  {OPTION_LETTERS[idx]}
-                </span>
-                <input
-                  type="text"
-                  value={opt}
-                  onChange={(e) => {
-                    const next = [...options] as [
-                      string,
-                      string,
-                      string,
-                      string,
-                    ];
-                    next[idx] = e.target.value;
-                    setOptions(next);
-                  }}
-                  placeholder={`أدخل الاختيار (${OPTION_LETTERS[idx]})`}
-                  className="flex-1 bg-transparent py-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
-                />
-              </div>
-            ))}
-          </div>
+          {selectedLevel === 2 ? (
+            <div>
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                الجواب المختصر (من عبارة واحدة — بدون خيارات)
+              </label>
+              <input
+                type="text"
+                value={shortAnswer}
+                onChange={(e) => setShortAnswer(e.target.value)}
+                placeholder="اكتب الإجابة المختصرة هنا..."
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none"
+              />
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                الاختيارات الأربعة (انقر الدائرة لتحديد الإجابة الصحيحة)
+              </label>
+              {options.map((opt, idx) => (
+                <div
+                  key={idx}
+                  className={`flex items-center gap-2.5 rounded-xl border p-2 transition-colors ${
+                    correctIndex === idx
+                      ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="teacherCorrectOpt"
+                    checked={correctIndex === idx}
+                    onChange={() => setCorrectIndex(idx)}
+                    aria-label={`تحديد الاختيار ${OPTION_LETTERS[idx]} كإجابة صحيحة`}
+                    className="h-4 w-4 text-emerald-700 cursor-pointer"
+                  />
+                  <span className="font-display text-xs font-bold text-slate-600 dark:text-slate-300 w-5 text-center">
+                    {OPTION_LETTERS[idx]}
+                  </span>
+                  <input
+                    type="text"
+                    value={opt}
+                    onChange={(e) => {
+                      const next = [...options] as [
+                        string,
+                        string,
+                        string,
+                        string,
+                      ];
+                      next[idx] = e.target.value;
+                      setOptions(next);
+                    }}
+                    placeholder={`أدخل الاختيار (${OPTION_LETTERS[idx]})`}
+                    className="flex-1 bg-transparent py-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="flex items-center gap-2 pt-2">
             <button
@@ -335,6 +388,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 onClick={() => {
                   setEditingId(null);
                   setQuestionText('');
+                  setShortAnswer('');
                   setOptions(['', '', '', '']);
                   setCorrectIndex(0);
                 }}
@@ -346,16 +400,20 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
           </div>
         </form>
 
-        {/* Right: Draft List + 10-Question Progress + Submit to Admin */}
+        {/* Right: Draft List + Minimum Progress + Submit to Admin */}
         <div className="lg:col-span-7 space-y-6">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-50">
-                  مسودة أسئلة المستوى الأول ({selectedGrade})
+                  مسودة أسئلة{' '}
+                  {selectedLevel === 2
+                    ? 'المستوى الثاني (الجولة السريعة)'
+                    : 'المستوى الأول'}{' '}
+                  ({selectedGrade})
                 </h2>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 tabular-nums">
-                  تم إعداد {validDraftCount} من {REQUIRED_QUESTIONS_FOR_LEVEL_1}{' '}
+                  تم إعداد {validDraftCount} من {requiredQuestionsCount}{' '}
                   أسئلة مطلوبة قبل الإرسال
                 </p>
               </div>
@@ -386,7 +444,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 style={{
                   width: `${Math.min(
                     100,
-                    (validDraftCount / REQUIRED_QUESTIONS_FOR_LEVEL_1) * 100
+                    (validDraftCount / requiredQuestionsCount) * 100
                   )}%`,
                 }}
               />
@@ -398,9 +456,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                 <span>
                   يتبقى{' '}
                   <strong className="tabular-nums">
-                    {REQUIRED_QUESTIONS_FOR_LEVEL_1 - validDraftCount}
+                    {requiredQuestionsCount - validDraftCount}
                   </strong>{' '}
-                  أسئلة لإكمال الحد الأدنى (10 أسئلة) قبل إرسالها إلى المدير.
+                  أسئلة لإكمال الحد الأدنى ({requiredQuestionsCount} أسئلة) قبل إرسالها إلى المدير.
                 </span>
               </div>
             )}
@@ -432,6 +490,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                           onClick={() => {
                             setEditingId(q.id);
                             setQuestionText(q.text);
+                            setShortAnswer(q.shortAnswer || '');
                             setOptions([...q.options] as [
                               string,
                               string,
@@ -456,20 +515,26 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                     <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                       {q.text}
                     </p>
-                    <div className="grid grid-cols-2 gap-1.5 text-xs">
-                      {q.options.map((opt, oIdx) => (
-                        <div
-                          key={oIdx}
-                          className={`rounded-lg px-2.5 py-1.5 border ${
-                            q.correctIndex === oIdx
-                              ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          {OPTION_LETTERS[oIdx]}) {opt}
-                        </div>
-                      ))}
-                    </div>
+                    {q.level === 2 ? (
+                      <div className="rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                        الجواب المختصر: {q.shortAnswer}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5 text-xs">
+                        {q.options.map((opt, oIdx) => (
+                          <div
+                            key={oIdx}
+                            className={`rounded-lg px-2.5 py-1.5 border ${
+                              q.correctIndex === oIdx
+                                ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 font-bold text-emerald-900 dark:text-emerald-200'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                            }`}
+                          >
+                            {OPTION_LETTERS[oIdx]}) {opt}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -493,7 +558,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-4 py-2.5 text-xs"
                   >
                     <span className="font-semibold text-slate-800 dark:text-slate-100">
-                      دفعة {b.grade} ({b.questionIds?.length || 0} سؤال)
+                      دفعة المستوى {b.level} · {b.grade} ({b.questionIds?.length || 0} سؤال)
                     </span>
                     <span className="inline-flex items-center gap-1 font-bold text-emerald-800 dark:text-emerald-300">
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -523,6 +588,9 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                         {q.status === 'approved'
                           ? 'معتمد في المسابقة'
                           : 'مرسل بانتظار اعتماد المدير'}
+                        {q.level === 2 && q.shortAnswer
+                          ? ` · الجواب: ${q.shortAnswer}`
+                          : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -531,6 +599,7 @@ export const TeacherPortal: React.FC<TeacherPortalProps> = ({
                         onClick={() => {
                           setEditingId(q.id);
                           setQuestionText(q.text);
+                          setShortAnswer(q.shortAnswer || '');
                           setOptions([...q.options] as [
                             string,
                             string,

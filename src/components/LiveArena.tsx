@@ -14,11 +14,13 @@ import {
   AlertCircle,
   Lock,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { AppDatabaseState, UserSession } from '../types/competition';
 import {
   resetMatchToIdle,
   selectCellForQuestion,
+  startLevel2Match,
   startNewMatch,
   submitAnswer,
   triggerQuestionTimeout,
@@ -27,6 +29,7 @@ import {
 import { getApprovedQuestionsForCell } from '../utils/gameLogic';
 import { getSubjectCellPalette } from '../utils/subjectColors';
 import { soundEngine } from '../services/soundEngine';
+import { Level2Arena } from './Level2Arena';
 import arenaBannerImg from '../assets/images/arena_banner_1795799572344.jpg';
 
 interface LiveArenaProps {
@@ -45,6 +48,7 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
   onGoToAdmin,
 }) => {
   const { liveGame, teams, questions, settings } = dbState;
+
   const teamX = liveGame.teamXId ? teams[liveGame.teamXId] : null;
   const teamO = liveGame.teamOId ? teams[liveGame.teamOId] : null;
   const isFocusQuestionMode = settings?.questionDisplayMode !== 'split';
@@ -332,6 +336,41 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
         )}
       </div>
     );
+  };
+
+  if (dbState.activeCompetitionLevel === 2) {
+    return (
+      <Level2Arena
+        dbState={dbState}
+        session={session}
+        onGoToAdmin={onGoToAdmin}
+      />
+    );
+  }
+
+  const handleLaunchLevel2AfterRound1 = async () => {
+    if (session.role !== 'admin' || isSubmitting) return;
+    setActionError('');
+    setIsSubmitting(true);
+    try {
+      const nextState: AppDatabaseState = {
+        ...dbState,
+        level2: {
+          ...dbState.level2,
+          grade: liveGame.grade,
+          teamXId: liveGame.teamXId,
+          teamOId: liveGame.teamOId,
+        },
+      };
+      const res = await startLevel2Match(nextState);
+      if (!res.ok && res.error) {
+        setActionError(res.error);
+      }
+    } catch {
+      setActionError('تعذر تشغيل المستوى الثاني. تحقق من الاتصال.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -908,6 +947,20 @@ export const LiveArena: React.FC<LiveArenaProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    {session.role === 'admin' && (
+                      <div className="pt-3 w-full max-w-sm">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={handleLaunchLevel2AfterRound1}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 px-5 py-3 text-sm font-extrabold text-slate-950 transition-colors cursor-pointer"
+                        >
+                          <Zap className="h-4 w-4" />
+                          <span>تشغيل المستوى الثاني (الجولة السريعة)</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : liveGame.activeQuestion ? (
                   renderActiveQuestionCard()

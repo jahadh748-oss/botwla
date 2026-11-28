@@ -13,6 +13,8 @@ import {
   BoardCell,
   DEFAULT_SUBJECTS,
   GradeLevel,
+  Level2QuestionView,
+  Level2State,
   LiveGameState,
   MatchHistoryEntry,
   QuestionItem,
@@ -20,7 +22,11 @@ import {
   Teacher,
   Team,
 } from '../types/competition';
-import { checkBoardOutcome, pickNonRepeatingQuestion } from '../utils/gameLogic';
+import {
+  checkBoardOutcome,
+  pickNonRepeatingLevel2Question,
+  pickNonRepeatingQuestion,
+} from '../utils/gameLogic';
 
 const ROOT_PATH = 'alhamza_championship';
 
@@ -70,6 +76,31 @@ export function createDefaultLiveGame(subjects: string[] = DEFAULT_SUBJECTS): Li
   };
 }
 
+export function createDefaultLevel2State(): Level2State {
+  return {
+    status: 'idle',
+    grade: 'الأول متوسط',
+    durationSeconds: 240,
+    pointsPerQuestion: 10,
+    teamXId: null,
+    teamOId: null,
+    currentTurnSymbol: 'O',
+    turnStartedAt: null,
+    skipsRemaining: 2,
+    answerRevealed: false,
+    currentQuestion: null,
+    usedQuestionIds: [],
+    scoreO: 0,
+    scoreX: 0,
+    correctCountO: 0,
+    correctCountX: 0,
+    wrongCountO: 0,
+    wrongCountX: 0,
+    lastActionFeedback: null,
+    updatedAt: Date.now(),
+  };
+}
+
 export function createEmptyDatabaseState(): AppDatabaseState {
   return {
     teachers: {},
@@ -77,7 +108,9 @@ export function createEmptyDatabaseState(): AppDatabaseState {
     questions: {},
     batches: {},
     subjects: [...DEFAULT_SUBJECTS],
+    activeCompetitionLevel: 1,
     liveGame: createDefaultLiveGame(DEFAULT_SUBJECTS),
+    level2: createDefaultLevel2State(),
     matchHistory: {},
     settings: {
       themeMode: 'light',
@@ -143,6 +176,33 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     };
   }
 
+  const rawL2 = raw.level2;
+  const level2: Level2State = {
+    status: rawL2?.status || 'idle',
+    grade: rawL2?.grade || liveGame.grade || 'الأول متوسط',
+    durationSeconds: rawL2?.durationSeconds || 240,
+    pointsPerQuestion: rawL2?.pointsPerQuestion ?? 10,
+    teamXId: rawL2?.teamXId ?? liveGame.teamXId ?? null,
+    teamOId: rawL2?.teamOId ?? liveGame.teamOId ?? null,
+    currentTurnSymbol: rawL2?.currentTurnSymbol === 'X' ? 'X' : 'O',
+    turnStartedAt: rawL2?.turnStartedAt || null,
+    skipsRemaining:
+      typeof rawL2?.skipsRemaining === 'number' ? rawL2.skipsRemaining : 2,
+    answerRevealed: Boolean(rawL2?.answerRevealed),
+    currentQuestion: rawL2?.currentQuestion || null,
+    usedQuestionIds: Array.isArray(rawL2?.usedQuestionIds)
+      ? rawL2.usedQuestionIds
+      : [],
+    scoreO: rawL2?.scoreO || 0,
+    scoreX: rawL2?.scoreX || 0,
+    correctCountO: rawL2?.correctCountO || 0,
+    correctCountX: rawL2?.correctCountX || 0,
+    wrongCountO: rawL2?.wrongCountO || 0,
+    wrongCountX: rawL2?.wrongCountX || 0,
+    lastActionFeedback: rawL2?.lastActionFeedback || null,
+    updatedAt: rawL2?.updatedAt || Date.now(),
+  };
+
   const settings: AppSettings = {
     themeMode: raw.settings?.themeMode === 'dark' ? 'dark' : 'light',
     questionDisplayMode:
@@ -155,7 +215,9 @@ function normalizeState(raw: Partial<AppDatabaseState> | null): AppDatabaseState
     questions: normalizedQuestions,
     batches: raw.batches || {},
     subjects,
+    activeCompetitionLevel: raw.activeCompetitionLevel === 2 ? 2 : 1,
     liveGame,
+    level2,
     matchHistory: raw.matchHistory || {},
     settings,
   };
@@ -210,6 +272,32 @@ export async function saveTeam(team: Team): Promise<void> {
 
 export async function deleteTeam(teamId: string): Promise<void> {
   await remove(ref(rtdb, `${ROOT_PATH}/teams/${teamId}`));
+}
+
+export async function resetAllContestantScores(
+  state: AppDatabaseState
+): Promise<void> {
+  const now = Date.now();
+  const updates: Record<string, unknown> = {
+    [`${ROOT_PATH}/level2/scoreO`]: 0,
+    [`${ROOT_PATH}/level2/scoreX`]: 0,
+    [`${ROOT_PATH}/level2/correctCountO`]: 0,
+    [`${ROOT_PATH}/level2/correctCountX`]: 0,
+    [`${ROOT_PATH}/level2/wrongCountO`]: 0,
+    [`${ROOT_PATH}/level2/wrongCountX`]: 0,
+    [`${ROOT_PATH}/level2/updatedAt`]: now,
+    [`${ROOT_PATH}/liveGame/updatedAt`]: now,
+    [`${ROOT_PATH}/matchHistory`]: null,
+  };
+
+  for (const teamId of Object.keys(state.teams || {})) {
+    updates[`${ROOT_PATH}/teams/${teamId}/points`] = 0;
+    updates[`${ROOT_PATH}/teams/${teamId}/wins`] = 0;
+    updates[`${ROOT_PATH}/teams/${teamId}/draws`] = 0;
+    updates[`${ROOT_PATH}/teams/${teamId}/matchesPlayed`] = 0;
+  }
+
+  await update(ref(rtdb), stripUndefined(updates));
 }
 
 // ---------- Subjects Management ----------
@@ -360,6 +448,7 @@ export async function startNewMatch(
   };
 
   await set(ref(rtdb, `${ROOT_PATH}/liveGame`), stripUndefined(nextGame));
+  await set(ref(rtdb, `${ROOT_PATH}/activeCompetitionLevel`), 1);
 }
 
 export async function resetMatchToIdle(
@@ -384,6 +473,394 @@ export async function resetMatchToIdle(
     startedAt: null,
     updatedAt: Date.now(),
   });
+}
+
+// ---------- Level 2 (Speed Round) Operations ----------
+export async function setActiveCompetitionLevel(level: 1 | 2): Promise<void> {
+  await set(ref(rtdb, `${ROOT_PATH}/activeCompetitionLevel`), level);
+}
+
+export async function updateLevel2Config(
+  partial: Partial<Level2State>
+): Promise<void> {
+  const updates: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(partial)) {
+    if (v !== undefined) {
+      updates[`${ROOT_PATH}/level2/${k}`] = stripUndefined(v);
+    }
+  }
+  updates[`${ROOT_PATH}/level2/updatedAt`] = Date.now();
+  await update(ref(rtdb), updates);
+}
+
+function toLevel2QuestionView(q: QuestionItem): Level2QuestionView {
+  return {
+    questionId: q.id,
+    text: q.text,
+    shortAnswer: q.shortAnswer?.trim() || '',
+    subject: q.subject,
+    teacherName: q.teacherName,
+  };
+}
+
+export async function startLevel2Match(
+  state: AppDatabaseState
+): Promise<{ ok: boolean; error?: string }> {
+  const grade = state.level2.grade || state.liveGame.grade;
+  const teamXId = state.level2.teamXId || state.liveGame.teamXId;
+  const teamOId = state.level2.teamOId || state.liveGame.teamOId;
+
+  if (!teamXId || !teamOId) {
+    return {
+      ok: false,
+      error: 'يرجى تحديد الفريقين المتنافسين قبل تشغيل المستوى الثاني.',
+    };
+  }
+  if (teamXId === teamOId) {
+    return { ok: false, error: 'يجب اختيار فريقين مختلفين للتنافس.' };
+  }
+
+  const { question, updatedUsedIds } = pickNonRepeatingLevel2Question(
+    state.questions,
+    grade,
+    state.level2.usedQuestionIds || []
+  );
+
+  if (!question) {
+    return {
+      ok: false,
+      error: `لا توجد أسئلة معتمدة للمستوى الثاني (الجولة السريعة) في مرحلة (${grade}). يرجى اعتماد أسئلة من بوابة المدير أو تعبئة البيانات التأسيسية.`,
+    };
+  }
+
+  const now = Date.now();
+  const nextLevel2: Level2State = {
+    ...state.level2,
+    status: 'playing',
+    grade,
+    teamXId,
+    teamOId,
+    // Rule 1: Second team (O) plays first in Level 2!
+    currentTurnSymbol: 'O',
+    turnStartedAt: now,
+    skipsRemaining: 2,
+    answerRevealed: false,
+    currentQuestion: toLevel2QuestionView(question),
+    usedQuestionIds: updatedUsedIds,
+    scoreO: 0,
+    scoreX: 0,
+    correctCountO: 0,
+    correctCountX: 0,
+    wrongCountO: 0,
+    wrongCountX: 0,
+    lastActionFeedback: null,
+    updatedAt: now,
+  };
+
+  await update(ref(rtdb), {
+    [`${ROOT_PATH}/activeCompetitionLevel`]: 2,
+    [`${ROOT_PATH}/level2`]: stripUndefined(nextLevel2),
+  });
+
+  return { ok: true };
+}
+
+export async function startLevel2SecondTurn(
+  state: AppDatabaseState
+): Promise<{ ok: boolean; error?: string }> {
+  const { level2, questions } = state;
+  const { question, updatedUsedIds } = pickNonRepeatingLevel2Question(
+    questions,
+    level2.grade,
+    level2.usedQuestionIds || []
+  );
+
+  if (!question) {
+    return {
+      ok: false,
+      error: `لا توجد أسئلة معتمدة للمستوى الثاني في مرحلة (${level2.grade}).`,
+    };
+  }
+
+  const now = Date.now();
+  await update(
+    ref(rtdb),
+    stripUndefined({
+      [`${ROOT_PATH}/level2/status`]: 'playing',
+      [`${ROOT_PATH}/level2/currentTurnSymbol`]: 'X',
+      [`${ROOT_PATH}/level2/turnStartedAt`]: now,
+      [`${ROOT_PATH}/level2/skipsRemaining`]: 2,
+      [`${ROOT_PATH}/level2/answerRevealed`]: false,
+      [`${ROOT_PATH}/level2/currentQuestion`]: toLevel2QuestionView(question),
+      [`${ROOT_PATH}/level2/usedQuestionIds`]: updatedUsedIds,
+      [`${ROOT_PATH}/level2/lastActionFeedback`]: null,
+      [`${ROOT_PATH}/level2/updatedAt`]: now,
+    })
+  );
+
+  return { ok: true };
+}
+
+export async function level2AdminRevealAnswer(): Promise<void> {
+  const now = Date.now();
+  await update(ref(rtdb), {
+    [`${ROOT_PATH}/level2/answerRevealed`]: true,
+    [`${ROOT_PATH}/level2/lastActionFeedback`]: {
+      type: 'reveal',
+      message: 'تم إظهار الإجابة الصحيحة للجميع.',
+      timestamp: now,
+    },
+    [`${ROOT_PATH}/level2/updatedAt`]: now,
+  });
+}
+
+export async function level2AdminSkip(
+  state: AppDatabaseState
+): Promise<{ ok: boolean; error?: string }> {
+  const { level2, questions } = state;
+  if (level2.status !== 'playing' || level2.skipsRemaining <= 0) {
+    return { ok: false, error: 'تم استنفاد محاولات التخطي المتاحة (مرتين).' };
+  }
+
+  const { question, updatedUsedIds } = pickNonRepeatingLevel2Question(
+    questions,
+    level2.grade,
+    level2.usedQuestionIds || []
+  );
+
+  if (!question) {
+    return { ok: false, error: 'لا توجد أسئلة متاحة للتخطي.' };
+  }
+
+  const now = Date.now();
+  const nextSkips = level2.skipsRemaining - 1;
+  await update(
+    ref(rtdb),
+    stripUndefined({
+      [`${ROOT_PATH}/level2/skipsRemaining`]: nextSkips,
+      [`${ROOT_PATH}/level2/answerRevealed`]: false,
+      [`${ROOT_PATH}/level2/currentQuestion`]: toLevel2QuestionView(question),
+      [`${ROOT_PATH}/level2/usedQuestionIds`]: updatedUsedIds,
+      [`${ROOT_PATH}/level2/lastActionFeedback`]: {
+        type: 'skip',
+        message: `تم تخطي السؤال (التخطيات المتبقية: ${nextSkips}).`,
+        timestamp: now,
+      },
+      [`${ROOT_PATH}/level2/updatedAt`]: now,
+    })
+  );
+
+  return { ok: true };
+}
+
+export async function level2AdminJudge(
+  state: AppDatabaseState,
+  isCorrect: boolean
+): Promise<void> {
+  const { level2, questions, teams } = state;
+  if (level2.status !== 'playing') return;
+
+  const symbol = level2.currentTurnSymbol;
+  const activeTeamId = symbol === 'O' ? level2.teamOId : level2.teamXId;
+  const activeTeam = activeTeamId ? teams[activeTeamId] : null;
+  const pts = isCorrect ? level2.pointsPerQuestion || 10 : 0;
+
+  const { question, updatedUsedIds } = pickNonRepeatingLevel2Question(
+    questions,
+    level2.grade,
+    level2.usedQuestionIds || []
+  );
+
+  const now = Date.now();
+  const updates: Record<string, unknown> = {
+    [`${ROOT_PATH}/level2/answerRevealed`]: false,
+    [`${ROOT_PATH}/level2/usedQuestionIds`]: updatedUsedIds,
+    [`${ROOT_PATH}/level2/currentQuestion`]: question
+      ? toLevel2QuestionView(question)
+      : null,
+    [`${ROOT_PATH}/level2/updatedAt`]: now,
+  };
+
+  if (isCorrect) {
+    if (symbol === 'O') {
+      updates[`${ROOT_PATH}/level2/scoreO`] = (level2.scoreO || 0) + pts;
+      updates[`${ROOT_PATH}/level2/correctCountO`] =
+        (level2.correctCountO || 0) + 1;
+    } else {
+      updates[`${ROOT_PATH}/level2/scoreX`] = (level2.scoreX || 0) + pts;
+      updates[`${ROOT_PATH}/level2/correctCountX`] =
+        (level2.correctCountX || 0) + 1;
+    }
+    if (activeTeam) {
+      updates[`${ROOT_PATH}/teams/${activeTeam.id}/points`] =
+        (activeTeam.points || 0) + pts;
+    }
+    updates[`${ROOT_PATH}/level2/lastActionFeedback`] = {
+      type: 'correct',
+      message: `إجابة صحيحة! أُضيف ${pts} نقاط إلى رصيد ${activeTeam?.name || symbol}.`,
+      timestamp: now,
+    };
+  } else {
+    if (symbol === 'O') {
+      updates[`${ROOT_PATH}/level2/wrongCountO`] =
+        (level2.wrongCountO || 0) + 1;
+    } else {
+      updates[`${ROOT_PATH}/level2/wrongCountX`] =
+        (level2.wrongCountX || 0) + 1;
+    }
+    updates[`${ROOT_PATH}/level2/lastActionFeedback`] = {
+      type: 'wrong',
+      message: `إجابة خاطئة — 0 نقاط والانتقال للسؤال التالي.`,
+      timestamp: now,
+    };
+  }
+
+  await update(ref(rtdb), stripUndefined(updates));
+}
+
+export async function triggerLevel2TurnTimeout(
+  turnSymbol: 'O' | 'X',
+  turnStartedAt: number,
+  teams: Record<string, Team>
+): Promise<void> {
+  const l2Ref = ref(rtdb, `${ROOT_PATH}/level2`);
+  let finishedMatchEntry: MatchHistoryEntry | null = null;
+  let teamXWinnerBump: { id: string; wins: number; matches: number } | null =
+    null;
+  let teamOWinnerBump: { id: string; wins: number; matches: number } | null =
+    null;
+  let isDraw = false;
+
+  await runTransaction(l2Ref, (current: Level2State | null) => {
+    if (
+      !current ||
+      current.status !== 'playing' ||
+      current.currentTurnSymbol !== turnSymbol ||
+      current.turnStartedAt !== turnStartedAt
+    ) {
+      return current;
+    }
+
+    const now = Date.now();
+
+    if (turnSymbol === 'O') {
+      const teamOName = current.teamOId
+        ? teams[current.teamOId]?.name || 'الفريق الثاني (O)'
+        : 'الفريق الثاني (O)';
+      return {
+        ...current,
+        status: 'between_turns',
+        turnStartedAt: null,
+        currentQuestion: null,
+        answerRevealed: false,
+        lastActionFeedback: {
+          type: 'turn_end',
+          message: `انتهى وقت الجولة السريعة لفريق (${teamOName}) بمجموع ${current.scoreO || 0} نقطة في هذا المستوى! يستعد الآن الفريق الأول (X).`,
+          timestamp: now,
+        },
+        updatedAt: now,
+      };
+    }
+
+    // Second team (X) finished -> Level 2 ends!
+    const scoreO = current.scoreO || 0;
+    const scoreX = current.scoreX || 0;
+    const teamX = current.teamXId ? teams[current.teamXId] : null;
+    const teamO = current.teamOId ? teams[current.teamOId] : null;
+
+    if (teamX && teamO) {
+      const winner: 'X' | 'O' | 'DRAW' =
+        scoreX > scoreO ? 'X' : scoreO > scoreX ? 'O' : 'DRAW';
+      isDraw = winner === 'DRAW';
+      finishedMatchEntry = {
+        id: generateId('match_l2'),
+        date: now,
+        grade: current.grade,
+        level: 2,
+        teamXId: teamX.id,
+        teamXName: teamX.name,
+        teamOId: teamO.id,
+        teamOName: teamO.name,
+        winner,
+        pointsAwardedX: scoreX,
+        pointsAwardedO: scoreO,
+      };
+      teamXWinnerBump = {
+        id: teamX.id,
+        wins: (teamX.wins || 0) + (winner === 'X' ? 1 : 0),
+        matches: (teamX.matchesPlayed || 0) + 1,
+      };
+      teamOWinnerBump = {
+        id: teamO.id,
+        wins: (teamO.wins || 0) + (winner === 'O' ? 1 : 0),
+        matches: (teamO.matchesPlayed || 0) + 1,
+      };
+    }
+
+    return {
+      ...current,
+      status: 'finished',
+      turnStartedAt: null,
+      currentQuestion: null,
+      answerRevealed: false,
+      lastActionFeedback: {
+        type: 'turn_end',
+        message: 'انتهت الجولة السريعة (المستوى الثاني) لكلا الفريقين!',
+        timestamp: now,
+      },
+      updatedAt: now,
+    };
+  });
+
+  if (finishedMatchEntry) {
+    const entry = finishedMatchEntry as MatchHistoryEntry;
+    const extraUpdates: Record<string, unknown> = {
+      [`${ROOT_PATH}/matchHistory/${entry.id}`]: entry,
+    };
+    if (teamXWinnerBump) {
+      const x = teamXWinnerBump as { id: string; wins: number; matches: number };
+      extraUpdates[`${ROOT_PATH}/teams/${x.id}/wins`] = x.wins;
+      extraUpdates[`${ROOT_PATH}/teams/${x.id}/matchesPlayed`] = x.matches;
+      if (isDraw && teams[x.id]) {
+        extraUpdates[`${ROOT_PATH}/teams/${x.id}/draws`] =
+          (teams[x.id].draws || 0) + 1;
+      }
+    }
+    if (teamOWinnerBump) {
+      const o = teamOWinnerBump as { id: string; wins: number; matches: number };
+      extraUpdates[`${ROOT_PATH}/teams/${o.id}/wins`] = o.wins;
+      extraUpdates[`${ROOT_PATH}/teams/${o.id}/matchesPlayed`] = o.matches;
+      if (isDraw && teams[o.id]) {
+        extraUpdates[`${ROOT_PATH}/teams/${o.id}/draws`] =
+          (teams[o.id].draws || 0) + 1;
+      }
+    }
+    await update(ref(rtdb), stripUndefined(extraUpdates));
+  }
+}
+
+export async function resetLevel2ToIdle(current: Level2State): Promise<void> {
+  await set(
+    ref(rtdb, `${ROOT_PATH}/level2`),
+    stripUndefined({
+      ...current,
+      status: 'idle',
+      currentTurnSymbol: 'O',
+      turnStartedAt: null,
+      skipsRemaining: 2,
+      answerRevealed: false,
+      currentQuestion: null,
+      scoreO: 0,
+      scoreX: 0,
+      correctCountO: 0,
+      correctCountX: 0,
+      wrongCountO: 0,
+      wrongCountX: 0,
+      lastActionFeedback: null,
+      updatedAt: Date.now(),
+    })
+  );
+  await set(ref(rtdb, `${ROOT_PATH}/activeCompetitionLevel`), 1);
 }
 
 export async function selectCellForQuestion(
@@ -881,12 +1358,106 @@ export async function seedSchoolStarterData(
     });
   });
 
+  // Starter Level 2 Speed Round Questions (Short 1-phrase answers)
+  const sampleLevel2: Array<{
+    subject: string;
+    text: string;
+    shortAnswer: string;
+  }> = [
+    {
+      subject: 'الفيزياء',
+      text: 'ما الجهاز المستخدم لقياس درجة الحرارة؟',
+      shortAnswer: 'المحرار (الثرمومتر)',
+    },
+    {
+      subject: 'الفيزياء',
+      text: 'ما هي القوة التي تجذب الأجسام نحو مركز الأرض؟',
+      shortAnswer: 'الجاذبية الأرضية',
+    },
+    {
+      subject: 'الكيمياء',
+      text: 'ما الغاز الذي تتنفسه الكائنات الحية للاستمرار في الحياة؟',
+      shortAnswer: 'الأكسجين',
+    },
+    {
+      subject: 'الكيمياء',
+      text: 'ما هو العنصر الكيميائي الذي رمزه Na؟',
+      shortAnswer: 'الصوديوم',
+    },
+    {
+      subject: 'الأحياء',
+      text: 'ما اسم العضو المسؤول عن ضخ الدم إلى جميع أنحاء الجسم؟',
+      shortAnswer: 'القلب',
+    },
+    {
+      subject: 'الأحياء',
+      text: 'ما الصبغة الخضراء المسؤولة عن امتصاص الضوء في النبات؟',
+      shortAnswer: 'الكلوروفيل (اليخضور)',
+    },
+    {
+      subject: 'الرياضيات',
+      text: 'كم يساوي ناتج ضرب 12 × 12؟',
+      shortAnswer: '144',
+    },
+    {
+      subject: 'الرياضيات',
+      text: 'كم عدد أضلاع الشكل السداسي المنتظم؟',
+      shortAnswer: '6 أضلاع',
+    },
+    {
+      subject: 'اللغة العربية',
+      text: 'ما جمع كلمة (كتاب)؟',
+      shortAnswer: 'كتب',
+    },
+    {
+      subject: 'الاجتماعيات',
+      text: 'ما هي عاصمة جمهورية العراق؟',
+      shortAnswer: 'بغداد',
+    },
+    {
+      subject: 'التربية الإسلامية',
+      text: 'كم عدد سور القرآن الكريم؟',
+      shortAnswer: '114 سورة',
+    },
+    {
+      subject: 'الحاسوب',
+      text: 'ماذا يُسمى البرنامج الذي يتحكم بمكونات الحاسوب الأساسية مثل ويندوز؟',
+      shortAnswer: 'نظام التشغيل',
+    },
+  ];
+
+  sampleLevel2.forEach((item, idx) => {
+    const qId = `demo_l2_${idx + 1}`;
+    if (!existingState.questions[qId]) {
+      const q: QuestionItem = {
+        id: qId,
+        text: item.text,
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        shortAnswer: item.shortAnswer,
+        subject: item.subject,
+        grade: 'الأول متوسط',
+        level: 2,
+        teacherId: 't_physics_1',
+        teacherName: 'بنك المدرسة التأسيسي',
+        status: 'approved',
+        createdAt: now,
+        updatedAt: now,
+      };
+      updates[`${ROOT_PATH}/questions/${qId}`] = q;
+    }
+  });
+
   if (!existingState.liveGame.teamXId && !existingState.liveGame.teamOId) {
     updates[`${ROOT_PATH}/liveGame/teamXId`] = 'team_suqoor';
     updates[`${ROOT_PATH}/liveGame/teamOId`] = 'team_nujoom';
   }
+  if (!existingState.level2.teamXId && !existingState.level2.teamOId) {
+    updates[`${ROOT_PATH}/level2/teamXId`] = 'team_suqoor';
+    updates[`${ROOT_PATH}/level2/teamOId`] = 'team_nujoom';
+  }
 
   if (Object.keys(updates).length > 0) {
-    await update(ref(rtdb), updates);
+    await update(ref(rtdb), stripUndefined(updates));
   }
 }
