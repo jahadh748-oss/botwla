@@ -711,16 +711,18 @@ export async function level2AdminSkip(
 
   const now = Date.now();
   const nextSkips = level2.skipsRemaining - 1;
+  const shiftedTurnStartedAt = (level2.turnStartedAt || now) - 15000;
   await update(
     ref(rtdb),
     stripUndefined({
       [`${ROOT_PATH}/level2/skipsRemaining`]: nextSkips,
+      [`${ROOT_PATH}/level2/turnStartedAt`]: shiftedTurnStartedAt,
       [`${ROOT_PATH}/level2/answerRevealed`]: false,
       [`${ROOT_PATH}/level2/currentQuestion`]: toLevel2QuestionView(question),
       [`${ROOT_PATH}/level2/usedQuestionIds`]: updatedUsedIds,
       [`${ROOT_PATH}/level2/lastActionFeedback`]: {
         type: 'skip',
-        message: `تم تخطي السؤال (التخطيات المتبقية: ${nextSkips}).`,
+        message: `تم تخطي السؤال وخسارة 15 ثانية من الوقت (التخطيات المتبقية: ${nextSkips}).`,
         timestamp: now,
       },
       [`${ROOT_PATH}/level2/updatedAt`]: now,

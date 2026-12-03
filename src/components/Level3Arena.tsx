@@ -726,12 +726,6 @@ export const Level3Arena: React.FC<Level3ArenaProps> = ({
                         <span className="font-display text-sm font-extrabold text-indigo-950 dark:text-indigo-200">
                           أزرار التحكم الخاصة بمدير التطبيق (حصرية للمدير)
                         </span>
-                        <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                          مرجع الإجابة للمدير:{' '}
-                          <strong className="text-emerald-800 dark:text-emerald-300">
-                            {level3.currentQuestion.shortAnswer}
-                          </strong>
-                        </span>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

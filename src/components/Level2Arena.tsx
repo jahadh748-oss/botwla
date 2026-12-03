@@ -514,7 +514,7 @@ export const Level2Arena: React.FC<Level2ArenaProps> = ({
               <strong className="tabular-nums">
                 {formatClock(durationTotal)}
               </strong>{' '}
-              دقيقة للإجابة على أكبر عدد من الأسئلة السريعة، مع إتاحة التخطي مرتين لكل فريق.
+              دقيقة للإجابة على أكبر عدد من الأسئلة السريعة، مع إتاحة التخطي مرتين لكل فريق (بخصم 15 ثانية في كل مرة).
             </p>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
               الأسئلة المعتمدة المتوفرة لمرحلة ({level2.grade}): {approvedCount} سؤال
@@ -634,12 +634,6 @@ export const Level2Arena: React.FC<Level2ArenaProps> = ({
                       <span className="font-display text-sm font-extrabold text-amber-950 dark:text-amber-200">
                         أزرار التحكم الخاصة بمدير التطبيق (لا تظهر للمتسابقين)
                       </span>
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                        مرجع الإجابة للمدير:{' '}
-                        <strong className="text-emerald-800 dark:text-emerald-300">
-                          {level2.currentQuestion.shortAnswer}
-                        </strong>
-                      </span>
                     </div>
 
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -655,7 +649,7 @@ export const Level2Arena: React.FC<Level2ArenaProps> = ({
                       >
                         <SkipForward className="h-4 w-4" />
                         <span>
-                          تخطي السؤال ({level2.skipsRemaining})
+                          تخطي (-15ث · متبقي {level2.skipsRemaining})
                         </span>
                       </button>
 
